@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg16k" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E2034"/>
+      <stop offset="100%" stop-color="#0E3436"/>
+    </linearGradient>
+    <linearGradient id="fish16" x1="20" y1="18" x2="54" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD166"/>
+      <stop offset="50%" stop-color="#FF9742"/>
+      <stop offset="100%" stop-color="#F25F4C"/>
+    </linearGradient>
+    <clipPath id="sq16k">
+      <rect x="2" y="2" width="60" height="60" rx="15"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#sq16k)">
+    <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg16k)"/>
+    <!-- Calm bottom wave -->
+    <path d="M2 48 Q20 42 36 48 T62 47 L62 62 L2 62 Z" fill="#10B981" fill-opacity="0.34"/>
+    <g transform="translate(32, 33) rotate(-6) translate(-32, -33)">
+      <!-- Bold Sky-Cyan "<" Code Tail -->
+      <path d="M23 33 L11 21 C8.5 19 6 22 8.5 25.5 L15 33 L8.5 40.5 C6 44 8.5 47 11 45 Z" fill="#38BDF8"/>
+      <!-- Bold Plump Tangerine Koi Body -->
+      <ellipse cx="38" cy="33" rx="17" ry="13.5" fill="url(#fish16)"/>
+      <!-- Active Emerald Grid Scale Accent -->
+      <rect x="28" y="28" width="8" height="6.5" rx="2" fill="#10B981" stroke="#ECFDF5" stroke-width="1.3"/>
+      <!-- Blissful Smiling Closed Eye -->
+      <path d="M41.5 31 Q45 27.5 48.5 31" stroke="#1E293B" stroke-width="2.8" stroke-linecap="round"/>
+    </g>
+    <!-- Single bright bubble -->
+    <circle cx="52" cy="15" r="4" fill="#6EE7B7" fill-opacity="0.55" stroke="#CCFBF1" stroke-width="1.4"/>
+  </g>
+  <rect x="3" y="3" width="58" height="58" rx="14" stroke="#7DD3FC" stroke-opacity="0.36" stroke-width="2"/>
+</svg>

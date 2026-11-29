@@ -1,0 +1,398 @@
+/* DeskCamo Host Skin for Zhihu (Mode A - pure CSS overlay + native DOM preservation) */
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] {
+  --dc-ide-top: 38px;
+  --dc-ide-left: 268px;
+  --dc-ide-bottom: 24px;
+  --dc-sheet-top: 98px;
+  --dc-sheet-bottom: 30px;
+  box-sizing: border-box !important;
+  overflow-x: hidden !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] body {
+  box-sizing: border-box !important;
+  min-height: 100vh !important;
+  margin: 0 !important;
+  background-image: none !important;
+}
+
+/* Hide distracting Zhihu chrome while preserving feed, actions, tabs, and comments */
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] header.AppHeader,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .AppHeader-inner,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .TopstoryPageHeader,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .GlobalSideBar,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Question-sideColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Topstory-right,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .QuestionHeader-side,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Pc-card,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Pc-Business-Card-PcTopFeedBanner,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .CornerButtons,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .AdblockBanner,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Footer,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Sticky--holder,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .MCNLinkCard,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .RichText-MCNLinkCardContainer {
+  display: none !important;
+}
+
+/* Keep main feed containers fluid inside the Shadow DOM workspace aperture */
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .App-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Topstory-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Topstory-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .HotList-list,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Question-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Question-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Post-Main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Post-NormalMain,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Search-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .SearchMain {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Topstory-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Question-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Post-Main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] .Search-container {
+  display: block !important;
+  padding: 0 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"] [data-deskcamo-filtered-out="true"] {
+  display: none !important;
+}
+
+/* ============================================================================
+   Skin 1: Dark IDE Host Styling
+   ============================================================================ */
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"],
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] body {
+  background-color: #1e1e1e !important;
+  color: #d4d4d4 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] body {
+  padding-top: var(--dc-ide-top) !important;
+  padding-left: var(--dc-ide-left) !important;
+  padding-bottom: var(--dc-ide-bottom) !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .App-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Topstory-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Topstory-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Card,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .TopstoryItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .List-item,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Question-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .QuestionHeader,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .AnswerCard,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Post-Main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Comments-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .CommentListV2 {
+  background-color: #1e1e1e !important;
+  color: #d4d4d4 !important;
+  border-color: #2d2d2d !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Topstory-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Question-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Post-NormalMain {
+  counter-reset: dc-gutter !important;
+  padding: 8px 20px 24px 16px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .TopstoryItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .List-item {
+  position: relative !important;
+  counter-increment: dc-gutter !important;
+  padding: 12px 16px 12px 48px !important;
+  margin-bottom: 4px !important;
+  border-bottom: 1px solid #2b2b2b !important;
+  border-left: 3px solid transparent !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .TopstoryItem::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .List-item::before {
+  content: counter(dc-gutter, decimal-leading-zero) !important;
+  position: absolute !important;
+  left: 10px !important;
+  top: 13px !important;
+  width: 26px !important;
+  text-align: right !important;
+  color: #858585 !important;
+  font-size: 11px !important;
+  user-select: none !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] [data-deskcamo-selected="true"] {
+  background-color: #252526 !important;
+  border-left: 3px solid #007acc !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .ContentItem-title,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .ContentItem-title a,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem-title,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .QuestionHeader-title,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Post-Title {
+  color: #4ec9b0 !important;
+  font-weight: 600 !important;
+  font-size: 14px !important;
+  font-family: inherit !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .AuthorInfo-name,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .UserLink-link {
+  color: #9cdcfe !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .RichContent-inner,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .RichText,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem-excerpt,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .RichText p {
+  color: #6a9955 !important;
+  font-family: inherit !important;
+  font-size: 12.5px !important;
+  line-height: 1.65 !important;
+}
+
+/* Template-aware comment block markers in Dark IDE */
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="ts"] .RichContent-inner::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="ts"] .HotItem-excerpt::before {
+  content: "/** " !important;
+  color: #6a9955 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="ts"] .RichContent-inner::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="ts"] .HotItem-excerpt::after {
+  content: " */" !important;
+  color: #6a9955 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="python"] .RichContent-inner::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="python"] .HotItem-excerpt::before {
+  content: '""" ' !important;
+  color: #6a9955 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="python"] .RichContent-inner::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="python"] .HotItem-excerpt::after {
+  content: ' """' !important;
+  color: #6a9955 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="go"] .RichContent-inner::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="go"] .HotItem-excerpt::before {
+  content: "// " !important;
+  color: #6a9955 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="json"] .RichContent-inner::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="json"] .HotItem-excerpt::before {
+  content: '{ "summary": "' !important;
+  color: #ce9178 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="json"] .RichContent-inner::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"][data-deskcamo-template="json"] .HotItem-excerpt::after {
+  content: '" }' !important;
+  color: #ce9178 !important;
+}
+
+/* Dark-styled native action bars and comment panels */
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .ContentItem-actions,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .HotItem-metrics {
+  background-color: transparent !important;
+  color: #858585 !important;
+  padding-top: 6px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .VoteButton,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .ContentItem-action,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .ContentItem-more {
+  background-color: #2d2d2d !important;
+  color: #cccccc !important;
+  border: 1px solid #3c3c3c !important;
+  border-radius: 3px !important;
+  font-family: inherit !important;
+  font-size: 11px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .VoteButton.is-active {
+  background-color: #0e639c !important;
+  color: #ffffff !important;
+  border-color: #007acc !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Comments-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .CommentItemV2 {
+  background-color: #181818 !important;
+  color: #cccccc !important;
+  border-color: #2d2d2d !important;
+  padding: 8px 12px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="ide"] .Avatar {
+  opacity: 0.35 !important;
+  filter: grayscale(100%) !important;
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* ============================================================================
+   Skin 2: Cloud Sheet Host Styling
+   ============================================================================ */
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"],
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] body {
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  font-size: 13px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] body {
+  padding-top: var(--dc-sheet-top) !important;
+  padding-left: 0 !important;
+  padding-bottom: var(--dc-sheet-bottom) !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .App-main,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .Topstory-container,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .Topstory-mainColumn,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .Card {
+  background-color: #ffffff !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .TopstoryItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .List-item,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .AnswerItem {
+  background-color: #ffffff !important;
+  border: 0 !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  border-left: 3px solid transparent !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .TopstoryItem:nth-child(even),
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem:nth-child(even) {
+  background-color: #f8fafc !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .TopstoryItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .HotItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .List-item {
+  padding: 8px 16px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .TopstoryItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .HotItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .List-item {
+  padding: 14px 20px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] [data-deskcamo-selected="true"] {
+  background-color: #f0fdf4 !important;
+  border-left: 3px solid #16a34a !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-title,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-title a,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem-title {
+  color: #0f172a !important;
+  font-weight: 600 !important;
+  font-size: 13.5px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-actions,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem-metrics {
+  font-variant-numeric: tabular-nums !important;
+  color: #64748b !important;
+  font-size: 12px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .VoteButton,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-action,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-more {
+  background-color: #f1f5f9 !important;
+  color: #334155 !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  padding: 2px 8px !important;
+  line-height: 20px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .VoteButton.is-active {
+  background-color: #dcfce7 !important;
+  color: #15803d !important;
+  border-color: #86efac !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .Avatar {
+  opacity: 0.45 !important;
+  filter: grayscale(100%) !important;
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* ============================================================================
+   Media Collapse Shield
+   ============================================================================ */
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-cover,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .HotItem-img,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .VideoAnswerPlayer,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .ZVideoItem,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichText figure,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-inner figure {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: auto !important;
+  max-width: 100% !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 4px 0 !important;
+  padding: 0 10px !important;
+  border-radius: 4px !important;
+  border: 1px dashed rgba(148, 163, 184, 0.45) !important;
+  background-color: rgba(148, 163, 184, 0.1) !important;
+  overflow: hidden !important;
+  cursor: zoom-in !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-cover > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .HotItem-img > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .VideoAnswerPlayer > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .ZVideoItem > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichText figure > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-inner figure > *,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichText img,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .ContentItem img:not(.Avatar) {
+  display: none !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-cover::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .HotItem-img::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .VideoAnswerPlayer::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .ZVideoItem::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichText figure::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-media="collapsed"] .RichContent-inner figure::after {
+  content: "// [media collapsed - hold Shift + hover to peek]" !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 11px !important;
+  color: #94a3b8 !important;
+  white-space: nowrap !important;
+}

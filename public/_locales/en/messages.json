@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "DeskCamo - Code & Sheet Reading Theme",
+    "description": "Extension name shown in Chrome Web Store and extension management page."
+  },
+  "extDescription": {
+    "message": "Restyle noisy web feeds into a calm dark code editor or clean spreadsheet layout for distraction-free private reading.",
+    "description": "Short description shown in Chrome Web Store."
+  }
+}

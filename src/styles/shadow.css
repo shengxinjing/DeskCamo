@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:host {
+  all: initial;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d4d4d4;
+}
+
+.dc-shadow-root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.dc-shadow-root *,
+.dc-shadow-root *::before,
+.dc-shadow-root *::after {
+  box-sizing: border-box;
+}
+
+.dc-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'Courier New', monospace;
+}
+
+/* Syntax token colors for Dark IDE */
+.dc-tok-keyword {
+  color: #569cd6;
+}
+.dc-tok-type {
+  color: #4ec9b0;
+}
+.dc-tok-identifier {
+  color: #9cdcfe;
+}
+.dc-tok-string {
+  color: #ce9178;
+}
+.dc-tok-number {
+  color: #b5cea8;
+}
+.dc-tok-comment {
+  color: #6a9955;
+}
+.dc-tok-punctuation {
+  color: #d4d4d4;
+}
+.dc-tok-operator {
+  color: #d4d4d4;
+}
+.dc-tok-plain {
+  color: #d4d4d4;
+}
+
+/* Thin custom scrollbars inside Shadow DOM */
+.dc-scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #424242 #1e1e1e;
+}
+.dc-scroll-dark::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.dc-scroll-dark::-webkit-scrollbar-track {
+  background: #1e1e1e;
+}
+.dc-scroll-dark::-webkit-scrollbar-thumb {
+  background: #424242;
+  border-radius: 4px;
+}
+.dc-scroll-dark::-webkit-scrollbar-thumb:hover {
+  background: #555555;
+}
+
+.dc-scroll-light {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f8fafc;
+}
+.dc-scroll-light::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.dc-scroll-light::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+.dc-scroll-light::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+.dc-scroll-light::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

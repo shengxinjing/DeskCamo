@@ -1,0 +1,204 @@
+import { SITE_IDS, SITE_REGISTRY } from '../src/config/sites';
+import { getSettings, subscribeSettings } from '../src/core/storage';
+import type { RuntimeMessage, RuntimeResponse, SiteId } from '../src/types';
+
+const DYNAMIC_SCRIPT_ID = 'deskcamo-site-skin';
+const CONTENT_SCRIPT_FILE = 'content-scripts/deskcamo.js';
+
+let syncChain: Promise<SiteId[]> = Promise.resolve([]);
+
+async function computeRegisteredSitesAndOrigins(): Promise<{
+  sites: SiteId[];
+  origins: string[];
+}> {
+  const [permissions, settings] = await Promise.all([
+    chrome.permissions.getAll(),
+    getSettings(),
+  ]);
+  const grantedOrigins = new Set(permissions.origins ?? []);
+
+  const sites: SiteId[] = [];
+  const origins: string[] = [];
+
+  for (const siteId of SITE_IDS) {
+    if (!settings.enabledSites[siteId]) {
+      continue;
+    }
+    const siteOrigins = SITE_REGISTRY[siteId].origins.filter((origin) =>
+      grantedOrigins.has(origin),
+    );
+    if (siteOrigins.length > 0) {
+      sites.push(siteId);
+      origins.push(...siteOrigins);
+    }
+  }
+
+  return { sites, origins };
+}
+
+async function performSync(): Promise<SiteId[]> {
+  const { sites, origins } = await computeRegisteredSitesAndOrigins();
+  const existing = await chrome.scripting.getRegisteredContentScripts({
+    ids: [DYNAMIC_SCRIPT_ID],
+  });
+
+  if (existing.length > 0) {
+    await chrome.scripting.unregisterContentScripts({
+      ids: [DYNAMIC_SCRIPT_ID],
+    });
+  }
+
+  if (origins.length > 0) {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: DYNAMIC_SCRIPT_ID,
+        matches: origins,
+        js: [CONTENT_SCRIPT_FILE],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  }
+
+  return sites;
+}
+
+export function syncDynamicContentScripts(): Promise<SiteId[]> {
+  syncChain = syncChain.then(performSync, performSync);
+  return syncChain;
+}
+
+async function ensureInjected(tabId: number): Promise<boolean> {
+  try {
+    const ping = (await chrome.tabs.sendMessage(tabId, {
+      type: 'PING_CONTENT_SCRIPT',
+    } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
+    if (ping?.ok) {
+      return false;
+    }
+  } catch {
+    // Content script is not active in this tab yet.
+  }
+
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+  return true;
+}
+
+async function injectMatchingOpenTabs(): Promise<void> {
+  const { origins } = await computeRegisteredSitesAndOrigins();
+  if (origins.length === 0) {
+    return;
+  }
+
+  const tabs = await chrome.tabs.query({ url: origins });
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (typeof tab.id !== 'number') {
+        return;
+      }
+      try {
+        await ensureInjected(tab.id);
+      } catch {
+        // Ignore restricted or discarded tabs.
+      }
+    }),
+  );
+}
+
+async function handleRuntimeMessage(
+  message: RuntimeMessage,
+): Promise<RuntimeResponse> {
+  if (message.type === 'SYNC_SITE_REGISTRATION') {
+    const registeredSites = await syncDynamicContentScripts();
+    await injectMatchingOpenTabs();
+    return { ok: true, registeredSites };
+  }
+
+  if (message.type === 'INJECT_ACTIVE_TAB') {
+    if (message.active === false) {
+      try {
+        const response = (await chrome.tabs.sendMessage(
+          message.tabId,
+          message,
+        )) as RuntimeResponse;
+        return response;
+      } catch {
+        return { ok: true, injected: false, bossActive: false };
+      }
+    }
+    const newlyInjected = await ensureInjected(message.tabId);
+    if (newlyInjected) {
+      return { ok: true, injected: true };
+    }
+    const response = (await chrome.tabs.sendMessage(
+      message.tabId,
+      message,
+    )) as RuntimeResponse;
+    return response;
+  }
+
+  if (message.type === 'TOGGLE_BOSS_KEY') {
+    let targetTabId = message.tabId;
+    if (typeof targetTabId !== 'number') {
+      const [activeTab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      targetTabId = activeTab?.id;
+    }
+    if (typeof targetTabId !== 'number') {
+      return { ok: false, error: 'No active tab available.' };
+    }
+    await ensureInjected(targetTabId);
+    const response = (await chrome.tabs.sendMessage(targetTabId, {
+      type: 'TOGGLE_BOSS_KEY',
+      tabId: targetTabId,
+    } satisfies RuntimeMessage)) as RuntimeResponse;
+    return response;
+  }
+
+  return { ok: false, error: 'Unsupported runtime message.' };
+}
+
+export default defineBackground(() => {
+  chrome.runtime.onInstalled.addListener(() => {
+    void syncDynamicContentScripts();
+  });
+
+  chrome.runtime.onStartup.addListener(() => {
+    void syncDynamicContentScripts();
+  });
+
+  chrome.permissions.onAdded.addListener(() => {
+    void syncDynamicContentScripts();
+  });
+
+  chrome.permissions.onRemoved.addListener(() => {
+    void syncDynamicContentScripts();
+  });
+
+  subscribeSettings(() => {
+    void syncDynamicContentScripts();
+  });
+
+  chrome.runtime.onMessage.addListener(
+    (
+      message: RuntimeMessage,
+      _sender,
+      sendResponse: (response: RuntimeResponse) => void,
+    ) => {
+      void handleRuntimeMessage(message)
+        .then(sendResponse)
+        .catch((err: unknown) => {
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      return true;
+    },
+  );
+});

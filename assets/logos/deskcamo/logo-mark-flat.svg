@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Minimalist Monochrome / Flat Mark for README badges & favicons -->
+  <rect x="10" y="14" width="108" height="100" rx="22" stroke="currentColor" stroke-width="8"/>
+  <line x1="10" y1="38" x2="118" y2="38" stroke="currentColor" stroke-width="6"/>
+  <circle cx="28" cy="26" r="4" fill="currentColor"/>
+  <circle cx="42" cy="26" r="4" fill="currentColor"/>
+  <!-- Left code chevron -->
+  <path d="M44 58 L28 74 L44 90" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Center slash -->
+  <line x1="72" y1="42" x2="54" y2="110" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+  <!-- Right spreadsheet cells -->
+  <rect x="76" y="54" width="26" height="16" rx="4" fill="currentColor"/>
+  <rect x="70" y="78" width="32" height="16" rx="4" stroke="currentColor" stroke-width="6"/>
+</svg>

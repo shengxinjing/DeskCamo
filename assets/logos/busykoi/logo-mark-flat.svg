@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Minimalist Monochrome Chilling Koi Mark for README badges & favicons -->
+  <g transform="translate(64, 66) rotate(-6) translate(-64, -66)">
+    <!-- Code "<" Tail -->
+    <path d="M44 66 L22 46 C18 42.5 15 47 19 52 L31 66 L19 80 C15 85 18 89.5 22 86 Z" fill="currentColor"/>
+    <!-- Koi Body Outline -->
+    <path d="M40 66 C43 44 65 36 86 38 C105 40 116 52 116 66 C116 80 105 92 86 94 C65 96 43 88 40 66 Z" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/>
+    <!-- Mini 2x2 Grid Scale -->
+    <rect x="56" y="56" width="10" height="8" rx="2" fill="currentColor"/>
+    <rect x="69" y="56" width="10" height="8" rx="2" stroke="currentColor" stroke-width="2.5"/>
+    <rect x="56" y="67" width="10" height="8" rx="2" stroke="currentColor" stroke-width="2.5"/>
+    <rect x="69" y="67" width="10" height="8" rx="2" fill="currentColor"/>
+    <!-- Blissful Smiling Eye -->
+    <path d="M90 62 Q96 55 102 62" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/>
+  </g>
+  <!-- Calm Bubbles -->
+  <circle cx="106" cy="28" r="6" stroke="currentColor" stroke-width="4"/>
+  <circle cx="92" cy="18" r="3.5" fill="currentColor"/>
+  <!-- Gentle Wave -->
+  <path d="M18 106 Q42 98 64 106 T110 106" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

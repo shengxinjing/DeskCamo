@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "DeskCamo 工位迷彩服 - 极简代码与表格阅读皮肤",
+    "description": "Chrome 应用商店与扩展管理页显示的插件名称。"
+  },
+  "extDescription": {
+    "message": "将嘈杂信息流原地切换为极简代码编辑器或电子表格阅读界面，默认折叠媒体降噪，适合开放办公区隐私阅读。",
+    "description": "Chrome 应用商店显示的简短说明。"
+  }
+}
