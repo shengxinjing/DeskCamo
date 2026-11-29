@@ -2,6 +2,7 @@ import { defineConfig } from 'wxt';
 import { ALL_SITE_ORIGINS } from './src/config/sites';
 
 export default defineConfig({
+  outDir: 'release',
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
   manifest: {

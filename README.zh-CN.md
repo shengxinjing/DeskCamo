@@ -69,7 +69,7 @@ pnpm test
 pnpm build
 ```
 
-构建完成后，在 `chrome://extensions` 开启「开发者模式」 -> 「加载已解压的扩展程序」，选择项目目录下的 `.output/chrome-mv3` 即可。如需打发布压缩包，执行 `pnpm zip`。
+构建完成后，在 `chrome://extensions` 开启「开发者模式」 -> 「加载已解压的扩展程序」，选择项目目录下的 `release/chrome-mv3` 即可。如需打发布压缩包，执行 `pnpm zip`。
 
 ## 使用指南
 
@@ -117,7 +117,7 @@ DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_ur
 pnpm dev        # 启动 WXT 开发模式（支持热更新）
 pnpm typecheck  # 运行 TypeScript 类型检查
 pnpm test       # 运行 Vitest 单元测试与合规测试
-pnpm build      # 构建生产产物到 .output/chrome-mv3
+pnpm build      # 构建生产产物到 release/chrome-mv3
 pnpm zip        # 打包发布用 zip 压缩包
 ```
 

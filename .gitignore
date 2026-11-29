@@ -5,6 +5,7 @@ docs/
 # Build & WXT outputs
 .wxt/
 .output/
+release/
 dist/
 build/
 *.zip

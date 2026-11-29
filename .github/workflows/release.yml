@@ -53,17 +53,17 @@ jobs:
           set -euo pipefail
 
           PKG_VERSION="$(node -p "require('./package.json').version")"
-          SOURCE_ZIP=".output/deskcamo-${PKG_VERSION}-chrome.zip"
+          SOURCE_ZIP="release/deskcamo-${PKG_VERSION}-chrome.zip"
           if [[ ! -f "$SOURCE_ZIP" ]]; then
             echo "Expected zip package not found: ${SOURCE_ZIP}" >&2
-            ls -la .output >&2 || true
+            ls -la release >&2 || true
             exit 1
           fi
 
-          ASSETS_DIR=".output/release-assets"
+          ASSETS_DIR="release/release-assets"
           VERSIONED_ZIP="deskcamo-${PKG_VERSION}-chrome.zip"
           LATEST_ZIP="deskcamo-chrome-latest.zip"
-          NOTES_FILE=".output/release-notes.md"
+          NOTES_FILE="release/release-notes.md"
 
           rm -rf "$ASSETS_DIR"
           mkdir -p "$ASSETS_DIR"

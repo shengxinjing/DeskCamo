@@ -69,7 +69,7 @@ pnpm test
 pnpm build
 ```
 
-Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `.output/chrome-mv3`. Run `pnpm zip` to create a distributable archive.
+Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `release/chrome-mv3`. Run `pnpm zip` to create a distributable archive.
 
 ## How to Use
 
@@ -117,7 +117,7 @@ Zero requests to any external backend or platform private API. Zero cookies or b
 pnpm dev        # Start WXT development server with HMR
 pnpm typecheck  # Run TypeScript type check
 pnpm test       # Run Vitest unit & compliance suite
-pnpm build      # Build production extension to .output/chrome-mv3
+pnpm build      # Build production extension to release/chrome-mv3
 pnpm zip        # Package Chrome Web Store / GitHub Release zip
 ```
 
