@@ -53,11 +53,46 @@ export function slugifyTabLabel(label: string, fallbackIndex: number): string {
   return ascii || String(fallbackIndex);
 }
 
+const adoptedSheetsByDoc = new WeakMap<Document, Map<string, CSSStyleSheet>>();
+
+function canUseAdoptedStyleSheets(doc: Document): boolean {
+  return (
+    typeof CSSStyleSheet !== 'undefined' &&
+    'adoptedStyleSheets' in doc &&
+    Array.isArray(doc.adoptedStyleSheets)
+  );
+}
+
 export function mountHostStyle(
   doc: Document,
   styleId: string,
   cssText: string,
-): HTMLStyleElement | null {
+): HTMLStyleElement | CSSStyleSheet | null {
+  if (canUseAdoptedStyleSheets(doc)) {
+    try {
+      let sheetMap = adoptedSheetsByDoc.get(doc);
+      if (!sheetMap) {
+        sheetMap = new Map<string, CSSStyleSheet>();
+        adoptedSheetsByDoc.set(doc, sheetMap);
+      }
+      let sheet = sheetMap.get(styleId);
+      if (!sheet) {
+        sheet = new CSSStyleSheet();
+        sheet.replaceSync(cssText);
+        sheetMap.set(styleId, sheet);
+        doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+      } else {
+        sheet.replaceSync(cssText);
+        if (!doc.adoptedStyleSheets.includes(sheet)) {
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+        }
+      }
+      return sheet;
+    } catch {
+      // Fall back to <style> element when constructable stylesheets are unavailable.
+    }
+  }
+
   const existing = doc.getElementById(styleId);
   if (existing && existing.tagName === 'STYLE') {
     if (existing.textContent !== cssText) {
@@ -77,21 +112,101 @@ export function mountHostStyle(
 }
 
 export function unmountHostStyle(doc: Document, styleId: string): void {
+  const sheetMap = adoptedSheetsByDoc.get(doc);
+  const sheet = sheetMap?.get(styleId);
+  if (sheet && canUseAdoptedStyleSheets(doc)) {
+    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+    sheetMap?.delete(styleId);
+  }
   const existing = doc.getElementById(styleId);
   if (existing) {
     existing.remove();
   }
 }
 
-export function muteAndPauseVideos(root: ParentNode): void {
-  const videos = root.querySelectorAll<HTMLVideoElement>('video');
-  for (const video of videos) {
-    video.muted = true;
-    video.autoplay = false;
-    try {
-      video.pause();
-    } catch {
-      // Ignore environments (such as jsdom) where HTMLMediaElement.pause is unimplemented.
+interface VideoOriginalState {
+  muted: boolean;
+  autoplay: boolean;
+}
+
+export class VideoMuteGuard {
+  private tracked = new Map<HTMLVideoElement, VideoOriginalState>();
+
+  muteAndPause(root: ParentNode): void {
+    const videos = root.querySelectorAll<HTMLVideoElement>('video');
+    for (const video of videos) {
+      if (!this.tracked.has(video)) {
+        this.tracked.set(video, {
+          muted: video.muted,
+          autoplay: video.autoplay,
+        });
+      }
+      video.muted = true;
+      video.autoplay = false;
+      try {
+        video.pause();
+      } catch {
+        // Ignore environments (such as jsdom) where HTMLMediaElement.pause is unimplemented.
+      }
     }
   }
+
+  restoreAll(): void {
+    for (const [video, original] of this.tracked.entries()) {
+      video.muted = original.muted;
+      video.autoplay = original.autoplay;
+    }
+    this.tracked.clear();
+  }
+}
+
+export function muteAndPauseVideos(root: ParentNode): void {
+  const guard = new VideoMuteGuard();
+  guard.muteAndPause(root);
+}
+
+export interface ThrottledRunner {
+  schedule: () => void;
+  markRun: () => void;
+  cancel: () => void;
+}
+
+export function createThrottledRunner(
+  fn: () => void,
+  intervalMs: number,
+): ThrottledRunner {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastRunAt = 0;
+
+  const run = () => {
+    lastRunAt = Date.now();
+    fn();
+  };
+
+  return {
+    schedule: () => {
+      const elapsed = Date.now() - lastRunAt;
+      if (elapsed >= intervalMs && timer === null) {
+        run();
+        return;
+      }
+      if (timer !== null) {
+        return;
+      }
+      const waitMs = Math.max(16, intervalMs - elapsed);
+      timer = setTimeout(() => {
+        timer = null;
+        run();
+      }, waitMs);
+    },
+    markRun: () => {
+      lastRunAt = Date.now();
+    },
+    cancel: () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+  };
 }

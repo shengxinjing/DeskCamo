@@ -1,17 +1,20 @@
 import zhihuSkinCss from '../styles/zhihu-skin.css?inline';
 import type {
   AdapterFilterState,
+  MediaMode,
   MediaPeekInfo,
   PlatformAdapter,
   SiteTab,
   UnifiedPost,
 } from '../types';
 import {
+  createThrottledRunner,
   mountHostStyle,
-  muteAndPauseVideos,
   parseMetricCount,
   slugifyTabLabel,
+  type ThrottledRunner,
   unmountHostStyle,
+  VideoMuteGuard,
 } from './utils';
 
 const ZHIHU_HOST_STYLE_ID = 'deskcamo-zhihu-host-style';
@@ -54,6 +57,13 @@ function resolveZhihuUrl(rawHref: string | null | undefined, fallback: string): 
   }
 }
 
+function isInsideAppHeader(el: HTMLElement): boolean {
+  return (
+    el.closest('header.AppHeader, .AppHeader, .AppHeader-inner') !== null ||
+    el.querySelector('svg.ZhihuLogo, .ZhihuLogo') !== null
+  );
+}
+
 function resolveTabKeyFromLink(el: HTMLElement, label: string, index: number): SiteTab {
   const href = el.getAttribute('href') ?? '';
   if (href === '/hot' || href.endsWith('/hot') || label.includes('热榜')) {
@@ -72,6 +82,16 @@ function resolveTabKeyFromLink(el: HTMLElement, label: string, index: number): S
   };
 }
 
+function formatCompactCount(value: number | undefined): string {
+  if (value === undefined || value === null) {
+    return '0';
+  }
+  if (value >= 10000) {
+    return `${(value / 1000).toFixed(1)}k`;
+  }
+  return String(value);
+}
+
 function extractImageSrc(img: HTMLImageElement): string {
   return (
     img.getAttribute('data-actualsrc') ||
@@ -84,24 +104,44 @@ function extractImageSrc(img: HTMLImageElement): string {
 
 export class ZhihuAdapter implements PlatformAdapter {
   readonly id = 'zhihu';
-  readonly displayName = '知乎';
+  readonly displayName = 'zhihu.com';
   readonly mode = 'css-skin' as const;
 
   private readonly doc: Document;
   private readonly win: Window;
+  private readonly videoGuard = new VideoMuteGuard();
+  private readonly scanRunner: ThrottledRunner;
   private posts: UnifiedPost[] = [];
   private postsById = new Map<string, UnifiedPost>();
   private tabElements = new Map<string, HTMLElement>();
   private cachedTabs: SiteTab[] = [...CANONICAL_ZHIHU_TABS];
   private activeTabKey = 'recommend';
   private filterState: AdapterFilterState = {};
+  private mediaMode: MediaMode = 'collapsed';
 
   private observer: MutationObserver | null = null;
   private onUpdateCb: ((posts: UnifiedPost[]) => void) | null = null;
   private tabListeners = new Set<(tabs: SiteTab[], activeTabKey: string) => void>();
   private mediaHoverListeners = new Set<(media: MediaPeekInfo | null) => void>();
-  private scanTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastScanAt = 0;
+  private selectPostListeners = new Set<(postId: string) => void>();
+
+  private readonly handleDocClick = (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    const card = target?.closest?.(
+      '.TopstoryItem, .HotItem, .List-item',
+    ) as HTMLElement | null;
+    if (!card) {
+      return;
+    }
+    for (const post of this.posts) {
+      if (post.nativeElement === card) {
+        for (const listener of this.selectPostListeners) {
+          listener(post.id);
+        }
+        break;
+      }
+    }
+  };
 
   private readonly handleMouseOver = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
@@ -140,14 +180,14 @@ export class ZhihuAdapter implements PlatformAdapter {
     this.doc = doc;
     this.win = win;
     this.activeTabKey = this.detectTabFromLocation();
+    this.scanRunner = createThrottledRunner(() => this.scanNow(), SCAN_THROTTLE_MS);
   }
 
   matches(url: URL): boolean {
     if (url.protocol !== 'https:') {
       return false;
     }
-    const host = url.hostname.toLowerCase();
-    return host === 'www.zhihu.com' || host === 'zhuanlan.zhihu.com';
+    return url.hostname.toLowerCase() === 'www.zhihu.com';
   }
 
   getActiveTabKey(): string {
@@ -155,18 +195,21 @@ export class ZhihuAdapter implements PlatformAdapter {
   }
 
   getTabs(): SiteTab[] {
-    const candidates = Array.from(
-      this.doc.querySelectorAll<HTMLElement>(
-        '.TopstoryTabs-link, .Tabs-link, a[href="/"], a[href="/follow"], a[href="/hot"]',
-      ),
-    );
-
     const discovered: SiteTab[] = [];
     const nextEls = new Map<string, HTMLElement>();
     const seenKeys = new Set<string>();
     let activeFromDom: string | null = null;
 
-    candidates.forEach((el, idx) => {
+    // Tier 1: Explicit timeline/tab selectors, skipping AppHeader chrome.
+    const tier1 = Array.from(
+      this.doc.querySelectorAll<HTMLElement>(
+        '.TopstoryTabs-link, .TopstoryTabs a, .Tabs-link, [role="tablist"] [role="tab"]',
+      ),
+    );
+    tier1.forEach((el, idx) => {
+      if (isInsideAppHeader(el)) {
+        return;
+      }
       const label = el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
       const tab = resolveTabKeyFromLink(el, label, idx);
       if (seenKeys.has(tab.key)) {
@@ -176,10 +219,64 @@ export class ZhihuAdapter implements PlatformAdapter {
       discovered.push(tab);
       nextEls.set(tab.key, el);
 
-      if (el.classList.contains('is-active')) {
+      if (
+        el.classList.contains('is-active') ||
+        el.getAttribute('aria-selected') === 'true'
+      ) {
         activeFromDom = tab.key;
       }
     });
+
+    // Tier 2: Fallback only for canonical keys missing from Tier 1, requiring matching text outside AppHeader.
+    if (
+      !seenKeys.has('recommend') ||
+      !seenKeys.has('follow') ||
+      !seenKeys.has('hot')
+    ) {
+      const tier2 = Array.from(
+        this.doc.querySelectorAll<HTMLElement>(
+          'a[href="/"], a[href="/follow"], a[href="/hot"]',
+        ),
+      );
+      for (const el of tier2) {
+        if (isInsideAppHeader(el)) {
+          continue;
+        }
+        const href = el.getAttribute('href') ?? '';
+        const label = el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+        let tab: SiteTab | null = null;
+        if (
+          (href === '/' || href === 'https://www.zhihu.com/') &&
+          label.includes('推荐')
+        ) {
+          tab = { key: 'recommend', label, kind: 'feed' };
+        } else if (
+          (href === '/follow' || href.endsWith('/follow')) &&
+          label.includes('关注')
+        ) {
+          tab = { key: 'follow', label, kind: 'feed' };
+        } else if (
+          (href === '/hot' || href.endsWith('/hot')) &&
+          label.includes('热榜')
+        ) {
+          tab = { key: 'hot', label, kind: 'hot' };
+        }
+        if (!tab || seenKeys.has(tab.key)) {
+          continue;
+        }
+        seenKeys.add(tab.key);
+        discovered.push(tab);
+        nextEls.set(tab.key, el);
+
+        if (
+          !activeFromDom &&
+          (el.classList.contains('is-active') ||
+            el.getAttribute('aria-selected') === 'true')
+        ) {
+          activeFromDom = tab.key;
+        }
+      }
+    }
 
     if (discovered.length > 0) {
       for (const fallback of CANONICAL_ZHIHU_TABS) {
@@ -241,6 +338,7 @@ export class ZhihuAdapter implements PlatformAdapter {
 
     this.doc.addEventListener('mouseover', this.handleMouseOver);
     this.doc.addEventListener('mouseout', this.handleMouseOut);
+    this.doc.addEventListener('click', this.handleDocClick, { passive: true });
 
     this.scanNow();
 
@@ -258,16 +356,15 @@ export class ZhihuAdapter implements PlatformAdapter {
     }
 
     return () => {
-      if (this.scanTimer !== null) {
-        clearTimeout(this.scanTimer);
-        this.scanTimer = null;
-      }
+      this.scanRunner.cancel();
       if (this.observer) {
         this.observer.disconnect();
         this.observer = null;
       }
       this.doc.removeEventListener('mouseover', this.handleMouseOver);
       this.doc.removeEventListener('mouseout', this.handleMouseOut);
+      this.doc.removeEventListener('click', this.handleDocClick);
+      this.videoGuard.restoreAll();
       this.clearCardMarkers();
       this.onUpdateCb = null;
       unmountHostStyle(this.doc, ZHIHU_HOST_STYLE_ID);
@@ -288,6 +385,22 @@ export class ZhihuAdapter implements PlatformAdapter {
     return () => {
       this.mediaHoverListeners.delete(cb);
     };
+  }
+
+  onSelectPost(cb: (postId: string) => void): () => void {
+    this.selectPostListeners.add(cb);
+    return () => {
+      this.selectPostListeners.delete(cb);
+    };
+  }
+
+  setMediaMode(mode: MediaMode): void {
+    this.mediaMode = mode;
+    if (mode === 'visible') {
+      this.videoGuard.restoreAll();
+    } else {
+      this.videoGuard.muteAndPause(this.doc);
+    }
   }
 
   setFilterState(state: AdapterFilterState): void {
@@ -360,8 +473,10 @@ export class ZhihuAdapter implements PlatformAdapter {
   }
 
   scanNow(): void {
-    this.lastScanAt = Date.now();
-    muteAndPauseVideos(this.doc);
+    this.scanRunner.markRun();
+    if (this.mediaMode === 'collapsed') {
+      this.videoGuard.muteAndPause(this.doc);
+    }
 
     const prevTabsJson = JSON.stringify(this.cachedTabs);
     const prevActive = this.activeTabKey;
@@ -403,19 +518,7 @@ export class ZhihuAdapter implements PlatformAdapter {
   }
 
   private scheduleScan(): void {
-    const elapsed = Date.now() - this.lastScanAt;
-    if (elapsed >= SCAN_THROTTLE_MS && this.scanTimer === null) {
-      this.scanNow();
-      return;
-    }
-    if (this.scanTimer !== null) {
-      return;
-    }
-    const waitMs = Math.max(16, SCAN_THROTTLE_MS - elapsed);
-    this.scanTimer = setTimeout(() => {
-      this.scanTimer = null;
-      this.scanNow();
-    }, waitMs);
+    this.scanRunner.schedule();
   }
 
   private detectTabFromLocation(): string {
@@ -598,12 +701,32 @@ export class ZhihuAdapter implements PlatformAdapter {
     };
   }
 
+  private resolveCategoryLabel(tabKey: string): string {
+    const found = this.cachedTabs.find((tab) => tab.key === tabKey);
+    if (found?.label) {
+      return found.label;
+    }
+    if (tabKey === 'hot') {
+      return '热榜';
+    }
+    if (tabKey === 'follow') {
+      return '关注';
+    }
+    if (tabKey === 'recommend') {
+      return '推荐';
+    }
+    return tabKey;
+  }
+
   private applyDomFilterAndSelection(): void {
     const query = this.filterState.query?.trim().toLowerCase() ?? '';
     const minLikes = this.filterState.minLikes ?? 0;
     const onlyBookmarks = Boolean(this.filterState.onlyBookmarks);
     const bookmarkedIds = this.filterState.bookmarkedIds;
+    const readPostIds = this.filterState.readPostIds;
     const selectedPostId = this.filterState.selectedPostId ?? null;
+
+    let visibleRow = 0;
 
     for (const post of this.posts) {
       const el = post.nativeElement;
@@ -619,8 +742,29 @@ export class ZhihuAdapter implements PlatformAdapter {
 
       if (visible) {
         el.removeAttribute('data-deskcamo-filtered-out');
+        visibleRow += 1;
+        el.setAttribute('data-deskcamo-row', String(visibleRow).padStart(2, '0'));
       } else {
         el.setAttribute('data-deskcamo-filtered-out', 'true');
+        el.removeAttribute('data-deskcamo-row');
+      }
+
+      const categoryLabel = this.resolveCategoryLabel(post.tabKey);
+      el.setAttribute('data-deskcamo-tab', categoryLabel);
+
+      const isSaved = Boolean(bookmarkedIds?.has(post.id));
+      const isRead = Boolean(readPostIds?.has(post.id));
+      const statusText = isSaved ? '★ Saved' : isRead ? 'Read' : 'New';
+      const metricsStatus = post.metrics.heat
+        ? `${post.metrics.heat} · ${statusText}`
+        : `L:${formatCompactCount(post.metrics.likes)} R:${formatCompactCount(post.metrics.replies)} · ${statusText}`;
+      el.setAttribute('data-deskcamo-metrics-status', metricsStatus);
+
+      const titleEl = el.querySelector<HTMLElement>(
+        '.ContentItem-title, .HotItem-title',
+      );
+      if (titleEl) {
+        titleEl.setAttribute('data-deskcamo-cat', categoryLabel);
       }
 
       if (selectedPostId && post.id === selectedPostId) {
@@ -633,7 +777,7 @@ export class ZhihuAdapter implements PlatformAdapter {
 
   private clearCardMarkers(): void {
     const marked = this.doc.querySelectorAll(
-      '[data-deskcamo-filtered-out], [data-deskcamo-selected], [data-deskcamo-media-src]',
+      '[data-deskcamo-filtered-out], [data-deskcamo-selected], [data-deskcamo-media-src], [data-deskcamo-row], [data-deskcamo-tab], [data-deskcamo-metrics-status], [data-deskcamo-cat]',
     );
     for (const el of marked) {
       el.removeAttribute('data-deskcamo-filtered-out');
@@ -641,6 +785,10 @@ export class ZhihuAdapter implements PlatformAdapter {
       el.removeAttribute('data-deskcamo-media-src');
       el.removeAttribute('data-deskcamo-media-type');
       el.removeAttribute('data-deskcamo-media-alt');
+      el.removeAttribute('data-deskcamo-row');
+      el.removeAttribute('data-deskcamo-tab');
+      el.removeAttribute('data-deskcamo-metrics-status');
+      el.removeAttribute('data-deskcamo-cat');
     }
   }
 }

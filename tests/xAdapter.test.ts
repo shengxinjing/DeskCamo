@@ -366,4 +366,159 @@ describe('XAdapter (Mode B dom-observer-overlay)', () => {
 
     stop();
   });
+
+  it('matches exact canonical tweet IDs and never collides on prefixes or quoted tweets', () => {
+    const tweet100 = createTweetElement({
+      id: '100',
+      handle: '@user100',
+      name: 'User 100',
+      body: 'Original tweet 100',
+    });
+    const tweet1000 = createTweetElement({
+      id: '1000',
+      handle: '@user1000',
+      name: 'User 1000',
+      body: 'Different tweet 1000',
+    });
+    const tweet2000 = createTweetElement({
+      id: '2000',
+      handle: '@user2000',
+      name: 'User 2000',
+      body: 'Quoting 100 here',
+    });
+    const quoteBox = document.createElement('div');
+    quoteBox.setAttribute('role', 'link');
+    const quotedStatusLink = document.createElement('a');
+    quotedStatusLink.href = '/user100/status/100';
+    quoteBox.appendChild(quotedStatusLink);
+    tweet2000.appendChild(quoteBox);
+
+    const like100 = vi.fn();
+    const like1000 = vi.fn();
+    const like2000 = vi.fn();
+    tweet100.querySelector('[data-testid="like"]')!.addEventListener('click', like100);
+    tweet1000.querySelector('[data-testid="like"]')!.addEventListener('click', like1000);
+    tweet2000.querySelector('[data-testid="like"]')!.addEventListener('click', like2000);
+
+    mainEl.append(tweet100, tweet1000, tweet2000);
+
+    const adapter = new XAdapter(document, window);
+    const stop = adapter.start(() => {});
+
+    // Detach tweet 100 from DOM -> triggerAction('100') must NOT match 1000 or quoted 2000
+    tweet100.remove();
+    adapter.triggerAction('100', 'like');
+    expect(like100).not.toHaveBeenCalled();
+    expect(like1000).not.toHaveBeenCalled();
+    expect(like2000).not.toHaveBeenCalled();
+
+    // Re-attach tweet 100 alongside 1000 -> clicks ONLY 100
+    mainEl.prepend(tweet100);
+    adapter.triggerAction('100', 'like');
+    expect(like100).toHaveBeenCalledTimes(1);
+    expect(like1000).not.toHaveBeenCalled();
+    expect(like2000).not.toHaveBeenCalled();
+
+    stop();
+  });
+
+  it('discovers Lists links outside [role="tablist"] and tracks active list URL', () => {
+    const tablist = document.createElement('div');
+    tablist.setAttribute('role', 'tablist');
+    const forYouTab = document.createElement('button');
+    forYouTab.setAttribute('role', 'tab');
+    forYouTab.setAttribute('aria-selected', 'true');
+    forYouTab.textContent = 'For you';
+    tablist.appendChild(forYouTab);
+
+    const nav = document.createElement('nav');
+    const listsBarLink = document.createElement('a');
+    listsBarLink.setAttribute('data-testid', 'AppTabBar_Lists_Link');
+    listsBarLink.href = '/alice/lists';
+    listsBarLink.textContent = 'Lists';
+
+    const specificListLink = document.createElement('a');
+    specificListLink.href = '/i/lists/12345';
+    specificListLink.textContent = 'Frontend Feed';
+
+    nav.append(listsBarLink, specificListLink);
+    mainEl.append(tablist, nav);
+
+    const adapter = new XAdapter(document, window);
+    const tabs = adapter.getTabs();
+    expect(tabs.map((t) => ({ key: t.key, label: t.label, kind: t.kind }))).toEqual([
+      { key: 'for-you', label: 'For you', kind: 'feed' },
+      { key: 'lists', label: 'Lists', kind: 'list' },
+      { key: 'list-12345', label: 'Frontend Feed', kind: 'list' },
+    ]);
+
+    forYouTab.setAttribute('aria-selected', 'false');
+    window.history.replaceState({}, '', '/i/lists/12345');
+    adapter.getTabs();
+    expect(adapter.getActiveTabKey()).toBe('list-12345');
+  });
+
+  it('prevents cross-tab feed mixing when scanNow runs before DOM updates on switchTab', () => {
+    const tablist = document.createElement('div');
+    tablist.setAttribute('role', 'tablist');
+
+    const forYouTab = document.createElement('button');
+    forYouTab.setAttribute('role', 'tab');
+    forYouTab.setAttribute('aria-selected', 'true');
+    forYouTab.textContent = 'For you';
+
+    const followingTab = document.createElement('button');
+    followingTab.setAttribute('role', 'tab');
+    followingTab.setAttribute('aria-selected', 'false');
+    followingTab.textContent = 'Following';
+
+    tablist.append(forYouTab, followingTab);
+    mainEl.appendChild(tablist);
+
+    const tweet101 = createTweetElement({
+      id: '101',
+      handle: '@a',
+      name: 'A',
+      body: 'For you tweet 101',
+    });
+    const tweet102 = createTweetElement({
+      id: '102',
+      handle: '@b',
+      name: 'B',
+      body: 'For you tweet 102',
+    });
+    mainEl.append(tweet101, tweet102);
+
+    const adapter = new XAdapter(document, window);
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latest = posts;
+    });
+
+    expect(latest.map((p) => p.id)).toEqual(['101', '102']);
+
+    // Switch tab while old DOM (101, 102) is still present and aria-selected hasn't flipped yet
+    adapter.switchTab('following');
+    adapter.scanNow();
+    expect(adapter.getActiveTabKey()).toBe('following');
+    expect(latest).toEqual([]);
+
+    // Once DOM updates to Following timeline (tweet 201), it is ingested cleanly
+    forYouTab.setAttribute('aria-selected', 'false');
+    followingTab.setAttribute('aria-selected', 'true');
+    tweet101.remove();
+    tweet102.remove();
+    const tweet201 = createTweetElement({
+      id: '201',
+      handle: '@c',
+      name: 'C',
+      body: 'Following tweet 201',
+    });
+    mainEl.appendChild(tweet201);
+
+    adapter.scanNow();
+    expect(latest.map((p) => p.id)).toEqual(['201']);
+
+    stop();
+  });
 });

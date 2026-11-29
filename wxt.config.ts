@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { ALL_SITE_ORIGINS } from './src/config/sites';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -13,12 +14,7 @@ export default defineConfig({
       128: 'icon/128.png',
     },
     permissions: ['storage', 'activeTab', 'scripting'],
-    optional_host_permissions: [
-      'https://x.com/*',
-      'https://twitter.com/*',
-      'https://www.zhihu.com/*',
-      'https://zhuanlan.zhihu.com/*',
-    ],
+    optional_host_permissions: [...ALL_SITE_ORIGINS],
   },
   hooks: {
     'build:manifestGenerated': (_wxt, manifest) => {

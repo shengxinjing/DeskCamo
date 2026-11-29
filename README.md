@@ -1,39 +1,157 @@
 <p align="center">
-  <img src="assets/logos/busykoi/logo-512.png" width="128" height="128" alt="Project Logo" />
+  <img src="assets/logos/busykoi/logo-512.png" width="120" height="120" alt="DeskCamo Logo" />
 </p>
 
-<h1 align="center">BusyKoi / DeskCamo</h1>
+<h1 align="center">DeskCamo</h1>
 
 <p align="center">
-  <strong>Turn X (Twitter), Zhihu, and V2EX into a minimalist Dark IDE or Cloud Spreadsheet workspace - 100% free, local-first, zero API calls.</strong>
+  <strong>Camouflage your feeds as code and spreadsheets.</strong>
   <br />
-  <sub>一款 100% 免费开源、零接口调用的 Chrome 插件：把推特、知乎、V2EX 一键换皮成深色 IDE 代码编辑器或云端电子表格，开放工位轻松放松阅读。</sub>
+  <sub>A 100% free, open-source (MIT), zero-API Chrome MV3 extension that restyles web feeds into a calm Dark IDE or Cloud Sheet workspace.</sub>
+</p>
+
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/License-MIT-22c55e.svg" alt="License: MIT" />
+  <img src="https://img.shields.io/badge/Manifest-V3-38bdf8.svg" alt="Chrome Manifest V3" />
+  <img src="https://img.shields.io/badge/Backend-Zero%20API-0f172a.svg" alt="Zero API" />
+  <img src="https://img.shields.io/badge/Stack-WXT%20%2B%20React%2019%20%2B%20TS-6366f1.svg" alt="WXT React TypeScript" />
 </p>
 
 ---
 
-## Visual Preview / 品牌与图标资产
+## Why DeskCamo?
 
-已内置两套 100% 原创、无第三方商标风险的矢量与透明 PNG 图标包（含 Chrome `16 / 48 / 128 / 512 px` 全套规格）：
+Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo restyles supported feeds locally inside your browser into two structured, high-density work views - with **zero backend servers, zero private API calls, zero tracking, and zero paywalls**.
 
-- **主推 · 摸鱼放松小鱼版**：[`assets/logos/busykoi/`](assets/logos/busykoi/)（预览：[`logo-showcase.png`](assets/logos/busykoi/logo-showcase.png)）
-- **备选 · 硬核双面切屏版**：[`assets/logos/deskcamo/`](assets/logos/deskcamo/)（预览：[`logo-showcase.png`](assets/logos/deskcamo/logo-showcase.png)）
+## Core Features
 
-## Core Features (MVP Scope)
+- **Dark IDE Skin**
+  - Reflows posts into clean monospace code blocks and comments with 4 one-click templates: `TypeScript`, `Python`, `Go`, and `JSON`.
+  - Maps site feeds and lists to an Explorer tree and top Editor Tabs (`Alt + 1..9`).
+  - Organizes replies into a collapsible bottom `TERMINAL` log panel.
+- **Cloud Sheet Skin**
+  - Renders feeds as structured spreadsheet rows with an `fx` formula bar, expandable detail inspector, density toggle (`Compact` / `Comfy`), and bottom sheet tabs.
+  - Supports fast keyboard browsing (`j / k`, `Up / Down`, `Space`, `1-9`) and local filtering/bookmarks.
+- **Three Screen Privacy Shields**
+  - **Media Collapse + Shift Peek**: Images are collapsed and videos are muted/paused by default. Hold `Shift` and hover to reveal a `160px` grayscale mini-preview; release to hide instantly.
+  - **Boss Key (`Alt+V` or double-tap `Esc`)**: Instantly switches to a full-screen work view (built-in TypeScript utility code or Q4 metrics sheet, plus local custom templates).
+  - **Dynamic Tab Masking**: Replaces `document.title` and favicon with a neutral workspace title and SVG icon, automatically re-guarding against SPA title/icon mutations and restoring originals on pause.
+- **Strict Zero-API Dual-Mode Architecture**
+  - **Mode A (`css-skin`) for standard DOM feeds (`zhihu.com`)**: Scoped CSS skin + Shadow DOM workspace frame. Preserves 100% of native likes, comments, expand buttons, and tab navigation.
+  - **Mode B (`dom-observer-overlay`) for virtualized timelines (`x.com`)**: Avoids overriding card heights (which breaks React virtual scrolling). Uses a throttled `MutationObserver` to read rendered DOM posts into an isolated Shadow DOM view, syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, and bookmarks.
+- **100% Free & Open Source**
+  - No accounts, no subscriptions, no popups - only a minimal status-bar entry for open-source links.
 
-- **Dark IDE Skin**：将社媒帖子渲染为带缩进的代码注释与结构化对象（支持 TS / Python / Go / JSON 模板），评论区折叠进底部 `TERMINAL` 面板，分类与 Lists 化作左侧文件树与顶部 Editor Tabs。
-- **Cloud Sheet Skin**：将信息流渲染为极简云端数据表，顶部 `fx` 栏或右侧抽屉展开完整长文，底部 Sheet Tabs 切换不同分类与热榜，支持 `j / k`、`↑ / ↓` 纯键盘高速浏览。
-- **Zero-API & Local-First**：绝不调用平台私有 API，绝不上传 Cookie 或浏览历史。知乎 / V2EX 走纯 CSS 覆盖 + 外壳注入；X（Twitter）走 `MutationObserver` DOM 提取 + Shadow DOM 渲染层，彻底规避 React 虚拟列表重叠问题。
-- **Screen Privacy Shields**：图片/视频默认静音折叠（按住 `Shift` 悬停弹出低饱和微窥图），动态伪装标签页 Title 与 Favicon，`Alt+V` / 双击 `Esc` 一键切回拟真工作台。
-- **100% Free & Open Source**：无付费墙、无账号系统、无弹窗打扰，仅在状态栏右下角保留极简关注与开源入口。
+## Installation
 
-## Project Documentation
+> Chrome Web Store listing is coming soon. Meanwhile, you can install DeskCamo in under 1 minute on Chrome, Edge, Arc, Brave, or any Chromium-based browser.
 
-- 新会话快速接力上下文：[`docs/SESSION_INIT_PROMPT.md`](docs/SESSION_INIT_PROMPT.md)
-- 完整产品方案与零接口技术架构：[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md)
-- 商店上架文案与多平台短视频传播稿：[`docs/MARKETING_AND_STORE_COPY.md`](docs/MARKETING_AND_STORE_COPY.md)
-- Agent 协作规则与合规红线：[`AGENTS.md`](AGENTS.md)
+### Option 1: Install from Release ZIP (Recommended for Users)
 
-## Disclaimer
+1. Download the latest package directly ([deskcamo-chrome-latest.zip](https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip)) or pick a versioned build from the [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases) page, then extract it to a local folder.
+2. Open `chrome://extensions` in your browser (or `edge://extensions` on Edge).
+3. Turn on **Developer mode** in the top-right corner.
+4. Click **Load unpacked** and select the extracted folder.
+5. Click the browser toolbar puzzle icon and **pin** the DeskCamo fish icon for quick access.
+
+### Option 2: Build from Source (For Developers)
+
+Prerequisites: Node.js `>= 20` and `pnpm` (`packageManager` pinned to `pnpm@11.8.0`).
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `.output/chrome-mv3`. Run `pnpm zip` to create a distributable archive.
+
+## How to Use
+
+1. **Authorize a site on demand**: Visit `https://www.zhihu.com/` or `https://x.com/home`, click the DeskCamo icon in your toolbar, and click **Authorize & Enable**. Chrome only prompts for that specific site.
+2. **Switch skins & code templates**: Toggle between **Dark IDE** and **Cloud Sheet** from the popup or the in-page workspace bar. In Dark IDE, switch between `TS`, `Python`, `Go`, and `JSON` templates with one click.
+3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X). Native likes, bookmarks, comments, and expansion work as usual.
+4. **Control images & videos**: Media is collapsed and videos are muted/paused by default. Hold `Shift` and hover any media badge to view a `160px` grayscale peek preview (release `Shift` to hide instantly), or click `Media: Collapsed` to switch to `Visible`.
+5. **Use Boss Key & pause anytime**: Press `Alt + V` or double-tap `Esc` to switch immediately to the neutral work screen (you can paste your own sanitized code or CSV rows in the popup's **Custom Boss Screen** panel). To restore the original site, click **Pause current tab** or revoke access in the popup / browser extension settings.
+
+## Supported Sites & Roadmap
+
+| Site | Mode | Native Tabs | Status |
+|---|---|---|---|
+| `zhihu.com` (Zhihu) | Mode A (`css-skin`) | Recommend / Follow / Hot | Day-1 MVP |
+| `x.com` (X) | Mode B (`dom-observer-overlay`) | For You / Following / Lists | Day-1 MVP |
+| V2EX / Hacker News / Reddit / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Alt + V` or double-tap `Esc` | Toggle Boss Key screen (works everywhere outside text inputs) |
+| Hold `Shift` + hover media badge | Show `160px` grayscale media peek preview |
+| `Alt + 1..9` | Switch tabs in Dark IDE skin |
+| `1..9` | Switch sheet tabs in Cloud Sheet skin / Mode A |
+| `j / k` or `Down / Up` | Move selected row / card |
+| `Space` | Toggle detail drawer (Mode B Sheet) or expand native card (Mode A) |
+
+## Permissions & Privacy
+
+DeskCamo requests the minimum Chrome Manifest V3 permissions required and never requests `<all_urls>`:
+
+| Permission | Purpose |
+|---|---|
+| `storage` | Save skin, template, privacy shield toggles, local bookmarks, and read markers locally in `chrome.storage.local` |
+| `activeTab` | Apply or pause the reading skin on the current tab when clicked from the popup |
+| `scripting` | Dynamically register/inject the content script only for sites you explicitly authorize |
+| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`) |
+
+Zero requests to any external backend or platform private API. Zero cookies or browsing history collected.
+
+## Development Commands
+
+```bash
+pnpm dev        # Start WXT development server with HMR
+pnpm typecheck  # Run TypeScript type check
+pnpm test       # Run Vitest unit & compliance suite
+pnpm build      # Build production extension to .output/chrome-mv3
+pnpm zip        # Package Chrome Web Store / GitHub Release zip
+```
+
+## Project Structure
+
+```text
+DeskCamo/
+├── entrypoints/
+│   ├── background.ts          # Dynamic script registration & permission sync
+│   ├── deskcamo.content.ts    # Shadow DOM mount, tab mask, boss key, SPA & bfcache hooks
+│   └── popup/                 # Extension toolbar popup UI
+├── src/
+│   ├── adapters/              # PlatformAdapter implementations (zhihu.ts, x.ts, utils.ts)
+│   ├── config/                # Brand copy & single-source site registry
+│   ├── core/                  # Storage, code templates, tab mask, boss key detector
+│   ├── styles/                # Shadow DOM styles & scoped Zhihu host CSS
+│   ├── types/                 # UnifiedPost, SiteTab, PlatformAdapter, runtime messages
+│   └── ui/                    # DarkIdeView, CloudSheetView, BossScreenOverlay, MediaPeekPreview
+├── public/
+│   ├── _locales/              # en & zh_CN extension manifest strings
+│   └── icon/                  # 16 / 48 / 128 px extension icons
+└── tests/                     # Vitest + jsdom unit and compliance test suite
+```
+
+## Contributing
+
+Contributions and new site adapters are welcome! Every site integrates through the `PlatformAdapter` contract in `src/types/index.ts`. Please ensure all checks pass before opening a PR:
+
+```bash
+pnpm typecheck && pnpm test && pnpm build
+```
+
+## Disclaimer & License
 
 This extension is a client-side CSS/DOM reading theme designed for distraction-free browsing and visual privacy in open workspaces. It does not scrape private endpoints, automate interactions, or bypass paywalls. Please comply with your local workplace and website policies.
+
+Released under the [MIT License](./LICENSE).

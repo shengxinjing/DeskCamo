@@ -1,0 +1,157 @@
+<p align="center">
+  <img src="assets/logos/busykoi/logo-512.png" width="120" height="120" alt="DeskCamo Logo" />
+</p>
+
+<h1 align="center">DeskCamo · 工位迷彩服</h1>
+
+<p align="center">
+  <strong>刷屏像写代码，摸鱼像做报表。</strong>
+  <br />
+  <sub>100% 免费开源（MIT）、零后端、零接口调用的 Chrome MV3 插件，把信息流原地切换为深色 IDE 代码编辑风或云端电子表格风。</sub>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/License-MIT-22c55e.svg" alt="License: MIT" />
+  <img src="https://img.shields.io/badge/Manifest-V3-38bdf8.svg" alt="Chrome Manifest V3" />
+  <img src="https://img.shields.io/badge/Backend-Zero%20API-0f172a.svg" alt="Zero API" />
+  <img src="https://img.shields.io/badge/Stack-WXT%20%2B%20React%2019%20%2B%20TS-6366f1.svg" alt="WXT React TypeScript" />
+</p>
+
+---
+
+## 为什么做 DeskCamo？
+
+开放办公区里，满屏大图的信息流太显眼，随手切屏又打断阅读节奏。DeskCamo（工位迷彩服）在浏览器本地把信息流原地重排成你本来就很熟悉的代码编辑器或电子表格工作台 —— **零后端服务器、零私有接口调用、零埋点统计、永久免费开源**。
+
+## 核心特性
+
+- **Dark IDE 代码风皮肤**
+  - 将帖子正文重排为带行号与缩进的代码注释和结构化块，支持一键切换 `TypeScript` / `Python` / `Go` / `JSON` 4 套代码模板。
+  - 将站点分类与列表映射为左侧 Explorer 文件树和顶部 Editor Tabs（支持 `Alt + 1..9` 切换）。
+  - 将回复与帖子详情整理进底部可折叠的 `TERMINAL` 日志面板。
+- **Cloud Sheet 云表格风皮肤**
+  - 将信息流重排为高密度电子表格行，配有顶部 `fx` 公式栏、右侧详情抽屉、紧凑/宽松行高切换及底部 Sheet 标签栏。
+  - 支持 `j / k`、`↑ / ↓`、`Space`、`1-9` 纯键盘高速浏览，以及本地关键词筛选与收藏标记。
+- **三重屏幕隐私护盾**
+  - **媒体默认折叠 + `Shift` 微窥**：图片默认折叠为单行注释提示，视频默认静音暂停；按住 `Shift` 悬停弹出 `160px` 灰阶迷你预览图，松手即消。
+  - **真工作态老板键（`Alt+V` 或双击 `Esc`）**：瞬间切回全屏拟真工作台（内置 TypeScript 工具源码或季度指标表格，支持粘贴本地脱敏模板）。
+  - **标签页动态伪装**：自动替换网页 `Title` 与 `Favicon` 为中性工作台标题和极简 SVG 图标，持续防御 SPA 路由改写，停用时干净还原。
+- **零接口双模式架构**
+  - **Mode A（`css-skin`，知乎 `zhihu.com`）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，100% 保留原生点赞、评论、展开全文与分类 Tab 交互。
+  - **Mode B（`dom-observer-overlay`，`x.com`）**：不强行压扁原生推文高度（避免破坏 React 虚拟滚动定位），通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM，同步底层滚动加载分页，并将 Tab、点赞与书签点击直接转发给原生节点。
+- **100% 免费开源**
+  - 无账号、无付费墙、无弹窗打扰，仅在底部状态栏保留极克制的开源关注入口。
+
+## 安装方式
+
+> Chrome 应用商店上架准备中。在此之前，1 分钟内即可在 Chrome、Edge、Arc、Brave 等 Chromium 内核浏览器中手动安装体验。
+
+### 方式一：下载 Release 压缩包安装（普通用户推荐，无需 Node.js）
+
+1. 直接下载最新安装包（[deskcamo-chrome-latest.zip](https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip)），或前往 [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases) 页面下载对应版本的 `deskcamo-*-chrome.zip` 并解压到本地目录。
+2. 在浏览器地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
+3. 开启右上角的「**开发者模式**」。
+4. 点击「**加载已解压的扩展程序**」，选择刚才解压出来的文件夹。
+5. 点击浏览器右上角的拼图图标，将 DeskCamo 小鱼图标**固定（Pin）**到工具栏方便一键开关。
+
+### 方式二：从源码本地构建安装（开发者推荐）
+
+环境要求：Node.js `>= 20` 与 `pnpm`（项目已锁定 `pnpm@11.8.0`）。
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+构建完成后，在 `chrome://extensions` 开启「开发者模式」 -> 「加载已解压的扩展程序」，选择项目目录下的 `.output/chrome-mv3` 即可。如需打发布压缩包，执行 `pnpm zip`。
+
+## 使用指南
+
+1. **按需授权启用站点**：打开 `https://www.zhihu.com/` 或 `https://x.com/home`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
+2. **一键切换皮肤与代码模板**：在弹出面板或页面内工作台按钮中随时切换 **Dark IDE** 与 **Cloud Sheet**；Dark IDE 支持一键切换 `TS`、`Python`、`Go`、`JSON` 4 种代码伪装模板。
+3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists），点赞、书签、展开与评论均直接走原生交互。
+4. **图片与视频防窥控制**：默认折叠所有大图并静音暂停视频；按住 `Shift` 同时把鼠标悬停在媒体占位条上，右下角即弹出 `160px` 灰阶迷你预览图，松开 `Shift` 立刻隐藏。需要正常浏览图片时，点击工具栏里的 `Media: Collapsed` 切到 `Visible` 即可。
+5. **老板键与随时暂停 / 撤销**：按下 `Alt + V` 或连续双击 `Esc` 瞬间切到内置工作屏（可在弹窗「自定义老板键工作屏」中粘贴自己的脱敏代码或 CSV 表格行）。想要恢复原网页，点击弹窗中的「**暂停当前页**」，或点击「**撤销**」直接收回域名权限。
+
+## 支持站点与路线图
+
+| 站点 | 适配模式 | 原生分类 Tab | 当前状态 |
+|---|---|---|---|
+| 知乎（`zhihu.com`） | Mode A（`css-skin`） | 推荐 / 关注 / 热榜 | Day-1 MVP 已完成 |
+| `x.com` | Mode B（`dom-observer-overlay`） | For You / Following / Lists | Day-1 MVP 已完成 |
+| V2EX / Hacker News / Reddit / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
+
+## 快捷键一览
+
+| 快捷键 | 功能说明 |
+|---|---|
+| `Alt + V` 或双击 `Esc` | 切换老板键工作屏（输入框内自动忽略，不误触） |
+| 按住 `Shift` + 悬停媒体占位条 | 弹出 `160px` 灰阶微窥预览图 |
+| `Alt + 1..9` | 在 Dark IDE 皮肤中切换顶部标签页 |
+| `1..9` | 在 Cloud Sheet 皮肤或 Mode A 下切换站点分类 Tab |
+| `j / k` 或 `↓ / ↑` | 上下移动当前选中的行 / 卡片 |
+| `Space` | 展开/收起右侧详情抽屉（Mode B 表格）或展开知乎原文（Mode A） |
+
+## 权限与隐私说明
+
+DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_urls>`：
+
+| 权限项 | 用途说明 |
+|---|---|
+| `storage` | 在本地 `chrome.storage.local` 保存皮肤、模板、护盾开关、本地收藏与已读标记 |
+| `activeTab` | 点击工具栏图标时对当前标签页启用或暂停阅读皮肤 |
+| `scripting` | 仅针对你明确授权的站点动态注册和注入内容脚本 |
+| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`），随时可在弹窗或扩展管理页撤销 |
+
+插件自身不发起任何外部请求，不调用平台私有接口，不读取也不上传 Cookie 或浏览历史。
+
+## 常用开发命令
+
+```bash
+pnpm dev        # 启动 WXT 开发模式（支持热更新）
+pnpm typecheck  # 运行 TypeScript 类型检查
+pnpm test       # 运行 Vitest 单元测试与合规测试
+pnpm build      # 构建生产产物到 .output/chrome-mv3
+pnpm zip        # 打包发布用 zip 压缩包
+```
+
+## 目录结构
+
+```text
+DeskCamo/
+├── entrypoints/
+│   ├── background.ts          # 动态脚本注册与按需权限同步
+│   ├── deskcamo.content.ts    # Shadow DOM 挂载、标签页伪装、老板键、SPA 与 bfcache 监听
+│   └── popup/                 # 工具栏弹出设置面板
+├── src/
+│   ├── adapters/              # 平台适配器（zhihu.ts、x.ts、utils.ts）
+│   ├── config/                # 品牌配置与统一站点注册表
+│   ├── core/                  # 本地存储、代码模板引擎、标签页伪装、老板键检测
+│   ├── styles/                # Shadow DOM 样式与知乎宿主 CSS 换皮
+│   ├── types/                 # UnifiedPost、SiteTab、PlatformAdapter 与消息契约
+│   └── ui/                    # DarkIdeView、CloudSheetView、BossScreenOverlay、MediaPeekPreview
+├── public/
+│   ├── _locales/              # 中英文扩展清单文案
+│   └── icon/                  # 16 / 48 / 128 px 扩展图标
+└── tests/                     # Vitest + jsdom 单元测试与合规红线测试
+```
+
+## 参与贡献
+
+欢迎提交 PR 或新增站点适配器！所有站点均基于 `src/types/index.ts` 中的 `PlatformAdapter` 接口接入。提交前请确认以下命令全部通过：
+
+```bash
+pnpm typecheck && pnpm test && pnpm build
+```
+
+## 免责声明与开源协议
+
+本插件是纯本地运行的客户端 CSS/DOM 阅读主题工具，旨在提供低干扰阅读体验与开放办公区屏幕视觉隐私保护；不抓取私有接口、不执行自动化操作、不绕过任何付费墙。请遵守所在工作场所及目标网站的相关规定。
+
+基于 [MIT License](./LICENSE) 开源发布。

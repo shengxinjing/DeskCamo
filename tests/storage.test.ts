@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { detectSiteFromUrl } from '../src/config/sites';
+import { detectSiteFromUrl, matchesOriginPattern } from '../src/config/sites';
 import {
   DEFAULT_SETTINGS,
   getSettings,
@@ -107,11 +107,47 @@ describe('storage and site detection', () => {
 
   it('detects supported MVP sites accurately from URL', () => {
     expect(detectSiteFromUrl('https://www.zhihu.com/hot')).toBe('zhihu');
-    expect(detectSiteFromUrl('https://zhuanlan.zhihu.com/p/123')).toBe('zhihu');
+    expect(detectSiteFromUrl('https://zhuanlan.zhihu.com/p/123')).toBeNull();
     expect(detectSiteFromUrl('https://x.com/home')).toBe('x');
     expect(detectSiteFromUrl('https://twitter.com/explore')).toBe('x');
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();
+  });
+
+  it('serializes concurrent updateSettings calls so no fields are lost', async () => {
+    const store: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            return { [key]: store[key] };
+          }),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            Object.assign(store, items);
+          }),
+        },
+      },
+    });
+
+    await Promise.all([
+      updateSettings({ skin: 'sheet' }),
+      updateSettings({ maskTab: false }),
+    ]);
+
+    const final = await getSettings();
+    expect(final.skin).toBe('sheet');
+    expect(final.maskTab).toBe(false);
+  });
+
+  it('matches origin patterns accurately against URLs', () => {
+    expect(matchesOriginPattern('https://x.com/home', 'https://x.com/*')).toBe(true);
+    expect(matchesOriginPattern('https://twitter.com/explore', 'https://twitter.com/*')).toBe(true);
+    expect(matchesOriginPattern('https://www.zhihu.com/hot', 'https://www.zhihu.com/*')).toBe(true);
+    expect(matchesOriginPattern('https://zhuanlan.zhihu.com/p/1', 'https://www.zhihu.com/*')).toBe(false);
+    expect(matchesOriginPattern('http://x.com/home', 'https://x.com/*')).toBe(false);
+    expect(matchesOriginPattern('invalid-url', 'https://x.com/*')).toBe(false);
   });
 });

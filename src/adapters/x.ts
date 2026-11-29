@@ -5,11 +5,13 @@ import type {
   UnifiedPost,
 } from '../types';
 import {
+  createThrottledRunner,
   mountHostStyle,
-  muteAndPauseVideos,
   parseMetricCount,
   slugifyTabLabel,
+  type ThrottledRunner,
   unmountHostStyle,
+  VideoMuteGuard,
 } from './utils';
 
 const X_HOST_STYLE_ID = 'deskcamo-x-host-style';
@@ -36,25 +38,43 @@ const DEFAULT_X_TABS: SiteTab[] = [
 
 const SCAN_THROTTLE_MS = 120;
 const LOAD_MORE_COOLDOWN_MS = 450;
+const TAB_SWITCH_GUARD_MS = 2500;
+
+function isInsideQuoteContainer(link: HTMLElement, article: HTMLElement): boolean {
+  let cur: HTMLElement | null = link.parentElement;
+  while (cur && cur !== article) {
+    if (
+      cur.getAttribute('role') === 'link' ||
+      cur.getAttribute('data-testid') === 'quoteTweet'
+    ) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
 
 function extractStatusInfo(
   article: HTMLElement,
 ): { id: string; url: string; linkEl: HTMLAnchorElement | null } | null {
-  const links = Array.from(
+  const validLinks = Array.from(
     article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
-  );
-  if (links.length === 0) {
+  ).filter((link) => /\/status\/\d+/.test(link.getAttribute('href') ?? ''));
+
+  if (validLinks.length === 0) {
     return null;
   }
 
-  // Prefer the link wrapping <time>, which is X's canonical timestamp permalink for the main tweet.
+  // Prefer the outer tweet's timestamp permalink over any nested quoted-tweet links.
   const timeLink =
-    links.find(
+    validLinks.find(
       (link) =>
         link.querySelector('time') !== null &&
-        /\/status\/\d+/.test(link.getAttribute('href') ?? ''),
+        !isInsideQuoteContainer(link, article),
     ) ??
-    links.find((link) => /\/status\/\d+/.test(link.getAttribute('href') ?? '')) ??
+    validLinks.find((link) => link.querySelector('time') !== null) ??
+    validLinks.find((link) => !isInsideQuoteContainer(link, article)) ??
+    validLinks[0] ??
     null;
 
   if (!timeLink) {
@@ -229,28 +249,36 @@ function normalizeXTab(label: string, index: number): SiteTab {
 
 export class XAdapter implements PlatformAdapter {
   readonly id = 'x';
-  readonly displayName = 'X';
+  readonly displayName = 'x.com';
   readonly mode = 'dom-observer-overlay' as const;
 
   private readonly doc: Document;
   private readonly win: Window;
+  private readonly videoGuard = new VideoMuteGuard();
+  private readonly scanRunner: ThrottledRunner;
   private postsByTab = new Map<string, Map<string, UnifiedPost>>();
   private likedState = new Map<string, boolean>();
   private bookmarkedState = new Map<string, boolean>();
   private tabElements = new Map<string, HTMLElement>();
   private cachedTabs: SiteTab[] = [...DEFAULT_X_TABS];
   private activeTabKey = 'for-you';
+  private pendingTabSwitch: {
+    targetKey: string;
+    fromKey: string;
+    previousIds: Set<string>;
+    startedAt: number;
+    sawEmpty: boolean;
+  } | null = null;
 
   private observer: MutationObserver | null = null;
   private onUpdateCb: ((posts: UnifiedPost[]) => void) | null = null;
   private tabListeners = new Set<(tabs: SiteTab[], activeTabKey: string) => void>();
-  private scanTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastScanAt = 0;
   private lastLoadMoreAt = 0;
 
   constructor(doc: Document = document, win: Window = window) {
     this.doc = doc;
     this.win = win;
+    this.scanRunner = createThrottledRunner(() => this.scanNow(), SCAN_THROTTLE_MS);
   }
 
   matches(url: URL): boolean {
@@ -269,13 +297,19 @@ export class XAdapter implements PlatformAdapter {
     const tabEls = Array.from(
       this.doc.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]'),
     );
-    if (tabEls.length === 0) {
+    const listLinks = Array.from(
+      this.doc.querySelectorAll<HTMLElement>(
+        'a[data-testid="AppTabBar_Lists_Link"], nav a[href$="/lists"], a[href*="/i/lists/"]',
+      ),
+    );
+    if (tabEls.length === 0 && listLinks.length === 0) {
       return [...this.cachedTabs];
     }
 
     const nextTabs: SiteTab[] = [];
     const nextElements = new Map<string, HTMLElement>();
     const seenKeys = new Set<string>();
+    const seenPathnames = new Set<string>();
     let detectedActive: string | null = null;
 
     tabEls.forEach((el, idx) => {
@@ -289,6 +323,18 @@ export class XAdapter implements PlatformAdapter {
         uniqueKey = `${tab.key}-${idx + 1}`;
       }
       seenKeys.add(uniqueKey);
+      const rawHref =
+        el.getAttribute('href') ??
+        el.querySelector<HTMLAnchorElement>('a[href]')?.getAttribute('href') ??
+        '';
+      if (rawHref) {
+        try {
+          seenPathnames.add(new URL(rawHref, 'https://x.com').pathname);
+        } catch {
+          // Ignore malformed href.
+        }
+      }
+
       const finalTab: SiteTab = { ...tab, key: uniqueKey };
       nextTabs.push(finalTab);
       nextElements.set(uniqueKey, el);
@@ -298,10 +344,85 @@ export class XAdapter implements PlatformAdapter {
       }
     });
 
+    for (const el of listLinks) {
+      if (el.closest('[role="tablist"]') !== null) {
+        continue;
+      }
+      const rawHref = el.getAttribute('href') ?? '';
+      if (!rawHref) {
+        continue;
+      }
+      let pathname = '';
+      try {
+        pathname = new URL(rawHref, 'https://x.com').pathname;
+      } catch {
+        continue;
+      }
+      if (!pathname || seenPathnames.has(pathname)) {
+        continue;
+      }
+
+      const rawLabel = (
+        el.textContent ||
+        el.getAttribute('aria-label') ||
+        ''
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      let listTab: SiteTab | null = null;
+      const listIdMatch = pathname.match(/\/i\/lists\/(\d+)/);
+      if (listIdMatch?.[1]) {
+        listTab = {
+          key: `list-${listIdMatch[1]}`,
+          label: rawLabel || `List ${listIdMatch[1]}`,
+          kind: 'list',
+        };
+      } else if (pathname.endsWith('/lists')) {
+        listTab = {
+          key: 'lists',
+          label: rawLabel || 'Lists',
+          kind: 'list',
+        };
+      }
+
+      if (!listTab || seenKeys.has(listTab.key)) {
+        continue;
+      }
+      seenKeys.add(listTab.key);
+      seenPathnames.add(pathname);
+      nextTabs.push(listTab);
+      nextElements.set(listTab.key, el);
+    }
+
     if (nextTabs.length > 0) {
       this.cachedTabs = nextTabs;
       this.tabElements = nextElements;
-      if (detectedActive) {
+
+      if (!detectedActive) {
+        try {
+          const pathname = this.win.location.pathname;
+          const listIdMatch = pathname.match(/\/i\/lists\/(\d+)/);
+          if (listIdMatch?.[1] && nextElements.has(`list-${listIdMatch[1]}`)) {
+            detectedActive = `list-${listIdMatch[1]}`;
+          } else if (pathname.endsWith('/lists') && nextElements.has('lists')) {
+            detectedActive = 'lists';
+          }
+        } catch {
+          // Ignore invalid location access.
+        }
+      }
+
+      const guardActive =
+        this.pendingTabSwitch !== null &&
+        Date.now() - this.pendingTabSwitch.startedAt < TAB_SWITCH_GUARD_MS;
+
+      if (
+        guardActive &&
+        detectedActive === this.pendingTabSwitch?.fromKey
+      ) {
+        this.activeTabKey = this.pendingTabSwitch.targetKey;
+      } else if (detectedActive) {
         this.activeTabKey = detectedActive;
       } else if (!nextElements.has(this.activeTabKey) && nextTabs[0]) {
         this.activeTabKey = nextTabs[0].key;
@@ -322,8 +443,33 @@ export class XAdapter implements PlatformAdapter {
   }
 
   switchTab(tabKey: string): void {
+    const prevKey = this.activeTabKey;
     this.getTabs();
     const targetEl = this.tabElements.get(tabKey);
+
+    if (tabKey !== prevKey) {
+      const currentArticles = Array.from(
+        this.doc.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
+      );
+      const previousIds = new Set<string>();
+      for (const article of currentArticles) {
+        const info = extractStatusInfo(article);
+        if (info?.id) {
+          previousIds.add(info.id);
+        }
+      }
+      this.pendingTabSwitch =
+        previousIds.size > 0
+          ? {
+              targetKey: tabKey,
+              fromKey: prevKey,
+              previousIds,
+              startedAt: Date.now(),
+              sawEmpty: false,
+            }
+          : null;
+    }
+
     this.activeTabKey = tabKey;
 
     if (targetEl && targetEl.isConnected) {
@@ -360,14 +506,12 @@ export class XAdapter implements PlatformAdapter {
     }
 
     return () => {
-      if (this.scanTimer !== null) {
-        clearTimeout(this.scanTimer);
-        this.scanTimer = null;
-      }
+      this.scanRunner.cancel();
       if (this.observer) {
         this.observer.disconnect();
         this.observer = null;
       }
+      this.videoGuard.restoreAll();
       this.onUpdateCb = null;
       unmountHostStyle(this.doc, X_HOST_STYLE_ID);
     };
@@ -453,8 +597,8 @@ export class XAdapter implements PlatformAdapter {
 
   /** Exposed for deterministic unit testing and immediate refresh. */
   scanNow(): void {
-    this.lastScanAt = Date.now();
-    muteAndPauseVideos(this.doc);
+    this.scanRunner.markRun();
+    this.videoGuard.muteAndPause(this.doc);
 
     const prevTabsJson = JSON.stringify(this.cachedTabs);
     const prevActiveTab = this.activeTabKey;
@@ -467,21 +611,43 @@ export class XAdapter implements PlatformAdapter {
     }
 
     const tabKey = this.activeTabKey;
-    const tabMap = this.getOrCreateTabMap(tabKey);
     const articles = Array.from(
       this.doc.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
     );
+    const parsedArticles: UnifiedPost[] = [];
+    for (const article of articles) {
+      const parsed = this.parseArticle(article, tabKey);
+      if (parsed) {
+        parsedArticles.push(parsed);
+      }
+    }
 
+    if (this.pendingTabSwitch) {
+      if (parsedArticles.length === 0) {
+        this.pendingTabSwitch.sawEmpty = true;
+        this.emitPosts();
+        return;
+      }
+      const hasFreshTweet = parsedArticles.some(
+        (p) => !this.pendingTabSwitch!.previousIds.has(p.id),
+      );
+      if (
+        !hasFreshTweet &&
+        !this.pendingTabSwitch.sawEmpty &&
+        Date.now() - this.pendingTabSwitch.startedAt < TAB_SWITCH_GUARD_MS
+      ) {
+        this.emitPosts();
+        return;
+      }
+      this.pendingTabSwitch = null;
+    }
+
+    const tabMap = this.getOrCreateTabMap(tabKey);
     const focalStatusId = this.getDetailFocalStatusId();
     let seenFocal = false;
     const focalReplies: UnifiedComment[] = [];
 
-    for (const article of articles) {
-      const parsed = this.parseArticle(article, tabKey);
-      if (!parsed) {
-        continue;
-      }
-
+    for (const parsed of parsedArticles) {
       if (focalStatusId && parsed.id === focalStatusId) {
         seenFocal = true;
         const existing = tabMap.get(parsed.id);
@@ -532,19 +698,7 @@ export class XAdapter implements PlatformAdapter {
   }
 
   private scheduleScan(): void {
-    const elapsed = Date.now() - this.lastScanAt;
-    if (elapsed >= SCAN_THROTTLE_MS && this.scanTimer === null) {
-      this.scanNow();
-      return;
-    }
-    if (this.scanTimer !== null) {
-      return;
-    }
-    const waitMs = Math.max(16, SCAN_THROTTLE_MS - elapsed);
-    this.scanTimer = setTimeout(() => {
-      this.scanTimer = null;
-      this.scanNow();
-    }, waitMs);
+    this.scanRunner.schedule();
   }
 
   private getOrCreateTabMap(tabKey: string): Map<string, UnifiedPost> {
@@ -583,14 +737,18 @@ export class XAdapter implements PlatformAdapter {
   private findLiveArticle(postId: string): HTMLElement | null {
     const cached = this.getOrCreateTabMap(this.activeTabKey).get(postId)
       ?.nativeElement;
-    if (cached && cached.isConnected) {
+    if (
+      cached &&
+      cached.isConnected &&
+      extractStatusInfo(cached)?.id === postId
+    ) {
       return cached;
     }
     const articles = Array.from(
       this.doc.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
     );
     for (const article of articles) {
-      if (article.querySelector(`a[href*="/status/${postId}"]`)) {
+      if (extractStatusInfo(article)?.id === postId) {
         return article;
       }
     }

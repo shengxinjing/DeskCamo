@@ -63,4 +63,54 @@ describe('TabMaskController', () => {
     controller.restore();
     expect(document.title).toBe('Initial Title');
   });
+
+  it('re-masks existing icon when SPA mutates its href and restores latest genuine href', async () => {
+    const icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.type = 'image/png';
+    icon.href = 'https://example.com/initial.png';
+    document.head.appendChild(icon);
+
+    const controller = new TabMaskController(document);
+    controller.apply('ide');
+    expect(icon.getAttribute('href')).toContain('data:image/svg+xml');
+
+    icon.setAttribute('href', 'https://example.com/updated-by-spa.png');
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(icon.getAttribute('href')).toContain('data:image/svg+xml');
+
+    controller.restore();
+    expect(icon.getAttribute('href')).toBe('https://example.com/updated-by-spa.png');
+  });
+
+  it('masks newly inserted shortcut icon after old icon removal and restores it cleanly', async () => {
+    const oldIcon = document.createElement('link');
+    oldIcon.rel = 'icon';
+    oldIcon.href = 'https://example.com/old.png';
+    document.head.appendChild(oldIcon);
+
+    const controller = new TabMaskController(document);
+    controller.apply('sheet');
+    expect(oldIcon.getAttribute('href')).toContain('data:image/svg+xml');
+
+    oldIcon.remove();
+    const newIcon = document.createElement('link');
+    newIcon.rel = 'shortcut icon';
+    newIcon.type = 'image/x-icon';
+    newIcon.href = 'https://example.com/new-shortcut.ico';
+    document.head.appendChild(newIcon);
+
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(newIcon.getAttribute('href')).toContain('data:image/svg+xml');
+    expect(document.querySelector('link[data-deskcamo-favicon="true"]')).toBeNull();
+
+    controller.restore();
+    expect(newIcon.getAttribute('href')).toBe('https://example.com/new-shortcut.ico');
+    expect(newIcon.getAttribute('rel')).toBe('shortcut icon');
+    expect(newIcon.getAttribute('type')).toBe('image/x-icon');
+  });
 });

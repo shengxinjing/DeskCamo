@@ -97,10 +97,10 @@ describe('ZhihuAdapter (Mode A css-skin)', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('matches www.zhihu.com and zhuanlan.zhihu.com HTTPS URLs only', () => {
+  it('matches www.zhihu.com HTTPS URLs only (excludes zhuanlan)', () => {
     const adapter = new ZhihuAdapter(document, window);
     expect(adapter.matches(new URL('https://www.zhihu.com/'))).toBe(true);
-    expect(adapter.matches(new URL('https://zhuanlan.zhihu.com/p/123'))).toBe(true);
+    expect(adapter.matches(new URL('https://zhuanlan.zhihu.com/p/123'))).toBe(false);
     expect(adapter.matches(new URL('https://x.com/home'))).toBe(false);
     expect(adapter.matches(new URL('http://www.zhihu.com/'))).toBe(false);
   });
@@ -229,5 +229,121 @@ describe('ZhihuAdapter (Mode A css-skin)', () => {
     expect(moreClick).toHaveBeenCalledTimes(1);
 
     stop();
+  });
+
+  it('skips AppHeader home logo when discovering and switching to recommend tab', () => {
+    const header = document.createElement('header');
+    header.className = 'AppHeader';
+    const logoLink = document.createElement('a');
+    logoLink.href = '/';
+    logoLink.textContent = '知乎';
+    const logoClick = vi.fn((e: Event) => e.preventDefault());
+    logoLink.addEventListener('click', logoClick);
+    header.appendChild(logoLink);
+
+    const nav = document.createElement('nav');
+    nav.className = 'TopstoryTabs';
+    const recTab = document.createElement('a');
+    recTab.className = 'TopstoryTabs-link';
+    recTab.href = '/';
+    recTab.textContent = '推荐';
+    const recClick = vi.fn((e: Event) => e.preventDefault());
+    recTab.addEventListener('click', recClick);
+    nav.appendChild(recTab);
+
+    document.body.append(header, nav);
+
+    const adapter = new ZhihuAdapter(document, window);
+    adapter.getTabs();
+    adapter.switchTab('recommend');
+
+    expect(recClick).toHaveBeenCalledTimes(1);
+    expect(logoClick).not.toHaveBeenCalled();
+  });
+
+  it('mutes videos in collapsed mode, restores in visible mode, and cleans up on stop', () => {
+    const card = createZhihuRecommendCard({
+      id: '9201',
+      title: '视频卡片测试',
+      author: '视频作者',
+      body: '包含原生视频',
+      votesText: '赞同 10',
+      commentsText: '1 条评论',
+    });
+    const video = document.createElement('video');
+    video.muted = false;
+    video.autoplay = true;
+    video.pause = vi.fn();
+    card.appendChild(video);
+    document.body.appendChild(card);
+
+    const adapter = new ZhihuAdapter(document, window);
+    const stop = adapter.start(() => {});
+
+    expect(video.muted).toBe(true);
+    expect(video.autoplay).toBe(false);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+
+    adapter.setMediaMode('visible');
+    expect(video.muted).toBe(false);
+    expect(video.autoplay).toBe(true);
+
+    adapter.scanNow();
+    expect(video.muted).toBe(false);
+    expect(video.pause).toHaveBeenCalledTimes(1);
+
+    adapter.setMediaMode('collapsed');
+    expect(video.muted).toBe(true);
+    expect(video.pause).toHaveBeenCalledTimes(2);
+
+    stop();
+    expect(video.muted).toBe(false);
+    expect(video.autoplay).toBe(true);
+  });
+
+  it('applies structured Cloud Sheet data attributes and removes them on stop', () => {
+    const card1 = createZhihuRecommendCard({
+      id: '9301',
+      title: '结构化列对齐测试',
+      author: '作者甲',
+      body: '内容详情',
+      votesText: '赞同 42',
+      commentsText: '7 条评论',
+    });
+    const card2 = createZhihuHotCard({
+      href: 'https://www.zhihu.com/question/9302',
+      title: '热榜条目测试',
+      excerpt: '热榜摘要',
+      heat: '880 万热度',
+    });
+    document.body.append(card1, card2);
+
+    const adapter = new ZhihuAdapter(document, window);
+    const stop = adapter.start(() => {});
+
+    adapter.setFilterState({
+      bookmarkedIds: new Set(['9301']),
+      readPostIds: new Set(['question-9302']),
+      selectedPostId: '9301',
+    });
+
+    expect(card1.getAttribute('data-deskcamo-row')).toBe('01');
+    expect(card1.getAttribute('data-deskcamo-tab')).toBe('推荐');
+    expect(card1.getAttribute('data-deskcamo-metrics-status')).toBe('L:42 R:7 · ★ Saved');
+    expect(card1.querySelector('.ContentItem-title')?.getAttribute('data-deskcamo-cat')).toBe('推荐');
+
+    expect(card2.getAttribute('data-deskcamo-row')).toBe('02');
+    expect(card2.getAttribute('data-deskcamo-tab')).toBe('热榜');
+    expect(card2.getAttribute('data-deskcamo-metrics-status')).toBe('880 万热度 · Read');
+    expect(card2.querySelector('.HotItem-title')?.getAttribute('data-deskcamo-cat')).toBe('热榜');
+
+    stop();
+    expect(card1.hasAttribute('data-deskcamo-row')).toBe(false);
+    expect(card1.hasAttribute('data-deskcamo-tab')).toBe(false);
+    expect(card1.hasAttribute('data-deskcamo-metrics-status')).toBe(false);
+    expect(card1.querySelector('.ContentItem-title')?.hasAttribute('data-deskcamo-cat')).toBe(false);
+    expect(card2.hasAttribute('data-deskcamo-row')).toBe(false);
+    expect(card2.hasAttribute('data-deskcamo-metrics-status')).toBe(false);
+    expect(card2.querySelector('.HotItem-title')?.hasAttribute('data-deskcamo-cat')).toBe(false);
   });
 });

@@ -13,18 +13,18 @@ export interface SiteConfig {
 export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
   zhihu: {
     id: 'zhihu',
-    displayName: '知乎',
-    shortName: 'Zhihu',
-    hostLabel: 'zhihu.com',
+    displayName: 'zhihu.com',
+    shortName: 'zhihu.com',
+    hostLabel: '问答流',
     mode: 'css-skin',
-    origins: ['https://www.zhihu.com/*', 'https://zhuanlan.zhihu.com/*'],
-    hosts: ['www.zhihu.com', 'zhuanlan.zhihu.com'],
+    origins: ['https://www.zhihu.com/*'],
+    hosts: ['www.zhihu.com'],
   },
   x: {
     id: 'x',
-    displayName: 'X / Twitter',
-    shortName: 'X',
-    hostLabel: 'x.com',
+    displayName: 'x.com',
+    shortName: 'x.com',
+    hostLabel: '时间线',
     mode: 'dom-observer-overlay',
     origins: ['https://x.com/*', 'https://twitter.com/*'],
     hosts: ['x.com', 'twitter.com'],
@@ -63,5 +63,53 @@ export function detectSiteFromUrl(url: string): SiteId | null {
     return null;
   } catch {
     return null;
+  }
+}
+
+export function matchesOriginPattern(url: string, pattern: string): boolean {
+  if (!url || !pattern) {
+    return false;
+  }
+  try {
+    const parsedUrl = new URL(url);
+    const match = pattern.trim().match(/^(\*|https?):\/\/([^/]+)(\/.*)?$/i);
+    if (!match || !match[1] || !match[2]) {
+      return false;
+    }
+
+    const patternScheme = match[1].toLowerCase();
+    const patternHost = match[2].toLowerCase();
+    const patternPath = match[3] ?? '/*';
+
+    if (patternScheme === '*') {
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return false;
+      }
+    } else if (parsedUrl.protocol !== `${patternScheme}:`) {
+      return false;
+    }
+
+    const urlHost = parsedUrl.hostname.toLowerCase();
+    if (patternHost.startsWith('*.')) {
+      const baseHost = patternHost.slice(2);
+      if (!baseHost || (urlHost !== baseHost && !urlHost.endsWith(`.${baseHost}`))) {
+        return false;
+      }
+    } else if (urlHost !== patternHost) {
+      return false;
+    }
+
+    if (patternPath === '/*' || patternPath === '/') {
+      return true;
+    }
+
+    const urlPath = parsedUrl.pathname || '/';
+    if (patternPath.endsWith('*')) {
+      const prefix = patternPath.slice(0, -1);
+      return urlPath.startsWith(prefix);
+    }
+    return urlPath === patternPath;
+  } catch {
+    return false;
   }
 }

@@ -62,6 +62,7 @@ export interface AdapterFilterState {
   query?: string;
   minLikes?: number;
   bookmarkedIds?: Set<string>;
+  readPostIds?: Set<string>;
   onlyBookmarks?: boolean;
   selectedPostId?: string | null;
 }
@@ -81,8 +82,10 @@ export interface PlatformAdapter {
   isPostLiked?(postId: string): boolean;
   isPostBookmarked?(postId: string): boolean;
   setFilterState?(state: AdapterFilterState): void;
+  setMediaMode?(mode: MediaMode): void;
   expandPost?(postId: string): boolean;
   onMediaHover?(cb: (media: MediaPeekInfo | null) => void): () => void;
+  onSelectPost?(cb: (postId: string) => void): () => void;
   notifyUrlChange?(): void;
 }
 
@@ -124,6 +127,10 @@ export type RuntimeMessage =
     }
   | {
       type: 'PING_CONTENT_SCRIPT';
+    }
+  | {
+      type: 'SITE_PERMISSION_REVOKED';
+      revokedOrigins: string[];
     };
 
 export interface RuntimeResponse {

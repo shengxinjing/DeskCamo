@@ -1,7 +1,11 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createAdapterForSite } from '../src/adapters';
-import { detectSiteFromUrl } from '../src/config/sites';
+import {
+  ALL_SITE_ORIGINS,
+  detectSiteFromUrl,
+  matchesOriginPattern,
+} from '../src/config/sites';
 import { BossKeyController } from '../src/core/bossKey';
 import {
   DEFAULT_SETTINGS,
@@ -77,12 +81,7 @@ function setHostAttributes(
 
 export default defineContentScript({
   registration: 'runtime',
-  matches: [
-    'https://x.com/*',
-    'https://twitter.com/*',
-    'https://www.zhihu.com/*',
-    'https://zhuanlan.zhihu.com/*',
-  ],
+  matches: [...ALL_SITE_ORIGINS],
   runAt: 'document_idle',
   main() {
     const siteId = detectSiteFromUrl(window.location.href);
@@ -271,27 +270,65 @@ export default defineContentScript({
         return false;
       }
 
+      if (message.type === 'SITE_PERMISSION_REVOKED') {
+        if (
+          message.revokedOrigins.some((pattern) =>
+            matchesOriginPattern(window.location.href, pattern),
+          )
+        ) {
+          activeOverride = false;
+          bossActive = false;
+          renderUi();
+        }
+        sendResponse({
+          ok: true,
+          injected: false,
+          bossActive: false,
+        });
+        return false;
+      }
+
       return false;
     };
 
     chrome.runtime.onMessage.addListener(messageListener);
 
-    window.addEventListener(
-      'pagehide',
-      () => {
-        chrome.runtime.onMessage.removeListener(messageListener);
-        window.removeEventListener('popstate', handleUrlCheck);
-        window.removeEventListener('hashchange', handleUrlCheck);
-        history.pushState = origPushState;
-        history.replaceState = origReplaceState;
-        unsubscribeSettings();
-        bossKey.destroy();
-        tabMask.destroy();
+    const destroyAll = () => {
+      chrome.runtime.onMessage.removeListener(messageListener);
+      window.removeEventListener('popstate', handleUrlCheck);
+      window.removeEventListener('hashchange', handleUrlCheck);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+      history.pushState = origPushState;
+      history.replaceState = origReplaceState;
+      unsubscribeSettings();
+      bossKey.destroy();
+      tabMask.destroy();
+      unmountUi();
+      setHostAttributes(siteId, false, false, currentSettings);
+      window.__DESKCAMO_MOUNTED__ = false;
+    };
+
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        bossKey.setEnabled(false);
+        tabMask.restore();
         unmountUi();
         setHostAttributes(siteId, false, false, currentSettings);
-        window.__DESKCAMO_MOUNTED__ = false;
-      },
-      { once: true },
-    );
+        return;
+      }
+      destroyAll();
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        return;
+      }
+      void getSettings().then(applySettings);
+      handleUrlCheck();
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
   },
 });

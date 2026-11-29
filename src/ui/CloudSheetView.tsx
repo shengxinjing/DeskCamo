@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
 import type {
   DeskCamoSettings,
@@ -8,6 +8,7 @@ import type {
   SiteTab,
   UnifiedPost,
 } from '../types';
+import { useInfiniteLoadMore } from './useInfiniteLoadMore';
 
 export type SortMode = 'default' | 'likes' | 'replies';
 
@@ -101,26 +102,13 @@ export function CloudSheetView({
     [settings.readPostIds],
   );
 
-  useEffect(() => {
-    if (!isOverlayMode || !adapter.loadMore) {
-      return;
-    }
-    const sentinel = sentinelRef.current;
-    const root = scrollRootRef.current;
-    if (!sentinel || !root || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          adapter.loadMore?.();
-        }
-      },
-      { root, rootMargin: '220px' },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [isOverlayMode, adapter, posts.length]);
+  useInfiniteLoadMore({
+    enabled: isOverlayMode && Boolean(adapter.loadMore),
+    rootRef: scrollRootRef,
+    sentinelRef,
+    onLoadMore: () => adapter.loadMore?.(),
+    itemCount: posts.length,
+  });
 
   const rowPadClass =
     settings.sheetDensity === 'compact' ? 'py-[5px]' : 'py-[9px]';
@@ -171,16 +159,18 @@ export function CloudSheetView({
             ))}
           </div>
 
-          <select
-            aria-label="Sort rows"
-            value={sortMode}
-            onChange={(e) => onSortModeChange(e.target.value as SortMode)}
-            className="h-[26px] rounded border border-[#cbd5e1] bg-[#ffffff] px-[6px] text-[11px] text-[#334155] outline-none"
-          >
-            <option value="default">Sort: Default</option>
-            <option value="likes">Sort: Likes</option>
-            <option value="replies">Sort: Replies</option>
-          </select>
+          {isOverlayMode ? (
+            <select
+              aria-label="Sort rows"
+              value={sortMode}
+              onChange={(e) => onSortModeChange(e.target.value as SortMode)}
+              className="h-[26px] rounded border border-[#cbd5e1] bg-[#ffffff] px-[6px] text-[11px] text-[#334155] outline-none"
+            >
+              <option value="default">Sort: Default</option>
+              <option value="likes">Sort: Likes</option>
+              <option value="replies">Sort: Replies</option>
+            </select>
+          ) : null}
 
           <button
             type="button"
@@ -267,18 +257,28 @@ export function CloudSheetView({
       </div>
 
       {/* Column Headers (28px) */}
-      <div className="grid h-[28px] shrink-0 grid-cols-[44px_110px_140px_1fr_115px_86px] items-center border-b border-[#cbd5e1] bg-[#f1f5f9] text-[11px] font-semibold text-[#475569] pointer-events-auto select-none">
-        <div className="border-r border-[#cbd5e1] px-[6px] text-center">A #</div>
-        <div className="border-r border-[#cbd5e1] px-[8px]">B Category</div>
-        <div className="border-r border-[#cbd5e1] px-[8px]">C Author</div>
-        <div className="border-r border-[#cbd5e1] px-[8px]">
-          D Title / Summary
+      {isOverlayMode ? (
+        <div className="grid h-[28px] shrink-0 grid-cols-[44px_110px_140px_1fr_115px_86px] items-center border-b border-[#cbd5e1] bg-[#f1f5f9] text-[11px] font-semibold text-[#475569] pointer-events-auto select-none">
+          <div className="border-r border-[#cbd5e1] px-[6px] text-center">A #</div>
+          <div className="border-r border-[#cbd5e1] px-[8px]">B Category</div>
+          <div className="border-r border-[#cbd5e1] px-[8px]">C Author</div>
+          <div className="border-r border-[#cbd5e1] px-[8px]">
+            D Title / Summary
+          </div>
+          <div className="border-r border-[#cbd5e1] px-[8px] text-right">
+            E Metrics
+          </div>
+          <div className="px-[8px] text-center">F Status</div>
         </div>
-        <div className="border-r border-[#cbd5e1] px-[8px] text-right">
-          E Metrics
+      ) : (
+        <div className="grid h-[28px] shrink-0 grid-cols-[48px_1fr_196px] items-center border-b border-[#cbd5e1] bg-[#f1f5f9] text-[11px] font-semibold text-[#475569] pointer-events-auto select-none">
+          <div className="border-r border-[#cbd5e1] px-[6px] text-center">A #</div>
+          <div className="border-r border-[#cbd5e1] px-[12px]">
+            B-D Category · Author · Title / Native Feed
+          </div>
+          <div className="px-[10px] text-right">E-F Metrics · Status</div>
         </div>
-        <div className="px-[8px] text-center">F Status</div>
-      </div>
+      )}
 
       {/* Main Content Area */}
       {isOverlayMode ? (

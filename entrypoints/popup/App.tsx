@@ -226,7 +226,7 @@ export default function App() {
 
   const handleTriggerBossKey = async () => {
     if (activeTabId === null || activeSiteId === null) {
-      setStatusNotice('请在知乎或 X 标签页中使用老板键');
+      setStatusNotice('请在 zhihu.com 或 x.com 标签页中使用老板键');
       return;
     }
     if (!grantedSites[activeSiteId]) {
@@ -303,7 +303,7 @@ export default function App() {
                 ? activeSiteConfig.mode === 'css-skin'
                   ? '纯 CSS 换皮 · 保留原生交互'
                   : 'DOM Observer + Shadow DOM 隔离'
-                : '支持站点: 知乎 (zhihu.com) / X (x.com)'}
+                : '支持站点: zhihu.com / x.com'}
             </div>
           </div>
 

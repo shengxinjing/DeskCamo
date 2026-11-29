@@ -278,6 +278,9 @@ html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .List-item,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .AnswerItem {
+  position: relative !important;
+  box-sizing: border-box !important;
+  min-height: 44px !important;
   background-color: #ffffff !important;
   border: 0 !important;
   border-bottom: 1px solid #e2e8f0 !important;
@@ -294,13 +297,72 @@ html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .TopstoryItem,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .HotItem,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="compact"] .List-item {
-  padding: 8px 16px !important;
+  padding: 8px 212px 8px 60px !important;
 }
 
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .TopstoryItem,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .HotItem,
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"][data-deskcamo-density="comfortable"] .List-item {
-  padding: 14px 20px !important;
+  padding: 12px 212px 12px 60px !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .TopstoryItem::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .List-item::before {
+  content: attr(data-deskcamo-row) !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 48px !important;
+  border-right: 1px solid #e2e8f0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 11px !important;
+  color: #64748b !important;
+  background: rgba(248, 250, 252, 0.7) !important;
+  pointer-events: none !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .TopstoryItem::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem::after,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .List-item::after {
+  content: attr(data-deskcamo-metrics-status) !important;
+  position: absolute !important;
+  right: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 196px !important;
+  padding: 8px 10px !important;
+  box-sizing: border-box !important;
+  border-left: 1px solid #e2e8f0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #475569 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  pointer-events: none !important;
+}
+
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .ContentItem-title[data-deskcamo-cat]::before,
+html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] .HotItem-title[data-deskcamo-cat]::before {
+  content: attr(data-deskcamo-cat) !important;
+  display: inline-block !important;
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  padding: 1px 6px !important;
+  border-radius: 9999px !important;
+  margin-right: 6px !important;
+  vertical-align: middle !important;
 }
 
 html[data-deskcamo-site="zhihu"][data-deskcamo-active="true"][data-deskcamo-skin="sheet"] [data-deskcamo-selected="true"] {

@@ -1,0 +1,206 @@
+name: Release Extension
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  release:
+    name: Build & Publish Chrome Extension
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build and package Chrome MV3 zip
+        run: pnpm zip
+
+      - name: Prepare release assets and notes
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          SOURCE_ZIP=".output/deskcamo-${PKG_VERSION}-chrome.zip"
+          if [[ ! -f "$SOURCE_ZIP" ]]; then
+            echo "Expected zip package not found: ${SOURCE_ZIP}" >&2
+            ls -la .output >&2 || true
+            exit 1
+          fi
+
+          ASSETS_DIR=".output/release-assets"
+          VERSIONED_ZIP="deskcamo-${PKG_VERSION}-chrome.zip"
+          LATEST_ZIP="deskcamo-chrome-latest.zip"
+          NOTES_FILE=".output/release-notes.md"
+
+          rm -rf "$ASSETS_DIR"
+          mkdir -p "$ASSETS_DIR"
+          cp "$SOURCE_ZIP" "${ASSETS_DIR}/${VERSIONED_ZIP}"
+          cp "$SOURCE_ZIP" "${ASSETS_DIR}/${LATEST_ZIP}"
+
+          (
+            cd "$ASSETS_DIR"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$VERSIONED_ZIP" "$LATEST_ZIP" > SHA256SUMS.txt
+            else
+              shasum -a 256 "$VERSIONED_ZIP" "$LATEST_ZIP" > SHA256SUMS.txt
+            fi
+          )
+
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            IS_VERSION_TAG="true"
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            RELEASE_TITLE="DeskCamo ${RELEASE_TAG}"
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              IS_PRERELEASE="true"
+            else
+              IS_PRERELEASE="false"
+            fi
+          else
+            IS_VERSION_TAG="false"
+            RELEASE_TAG="latest"
+            RELEASE_TITLE="DeskCamo v${PKG_VERSION} (Latest - ${SHORT_SHA})"
+            IS_PRERELEASE="false"
+          fi
+
+          {
+            echo "## Download & Install / 下载与安装"
+            echo ""
+            echo "1. Download \`${VERSIONED_ZIP}\` (or the stable alias \`${LATEST_ZIP}\`) below and extract it to a folder."
+            echo "2. Open \`chrome://extensions\` (or \`edge://extensions\`) and enable **Developer mode**."
+            echo "3. Click **Load unpacked** and select the extracted folder (containing \`manifest.json\`)."
+            echo ""
+            echo "1. 下载下方 \`${VERSIONED_ZIP}\`（或固定文件名 \`${LATEST_ZIP}\`）并解压到本地文件夹。"
+            echo "2. 打开 \`chrome://extensions\`（Edge 打开 \`edge://extensions\`），开启右上角「**开发者模式**」。"
+            echo "3. 点击「**加载已解压的扩展程序**」，选择解压后的文件夹（包含 \`manifest.json\`）即可使用。"
+            echo ""
+            echo "## Build Info"
+            echo ""
+            echo "- Extension version: \`${PKG_VERSION}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo ""
+            echo '```text'
+            cat "${ASSETS_DIR}/SHA256SUMS.txt"
+            echo '```'
+          } > "$NOTES_FILE"
+
+          if [[ "$IS_VERSION_TAG" != "true" ]]; then
+            {
+              echo ""
+              echo "## Recent Commits"
+              echo ""
+              git log -n 10 --pretty=format:'- `%h` %s'
+              echo ""
+            } >> "$NOTES_FILE"
+          fi
+
+          {
+            echo "is_version_tag=${IS_VERSION_TAG}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "release_title=${RELEASE_TITLE}"
+            echo "assets_dir=${ASSETS_DIR}"
+            echo "versioned_zip=${VERSIONED_ZIP}"
+            echo "latest_zip=${LATEST_ZIP}"
+            echo "notes_file=${NOTES_FILE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_VERSION_TAG: ${{ steps.prepare.outputs.is_version_tag }}
+          IS_PRERELEASE: ${{ steps.prepare.outputs.is_prerelease }}
+          RELEASE_TAG: ${{ steps.prepare.outputs.release_tag }}
+          RELEASE_TITLE: ${{ steps.prepare.outputs.release_title }}
+          ASSETS_DIR: ${{ steps.prepare.outputs.assets_dir }}
+          VERSIONED_ZIP: ${{ steps.prepare.outputs.versioned_zip }}
+          LATEST_ZIP: ${{ steps.prepare.outputs.latest_zip }}
+          NOTES_FILE: ${{ steps.prepare.outputs.notes_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ASSETS=(
+            "${ASSETS_DIR}/${VERSIONED_ZIP}"
+            "${ASSETS_DIR}/${LATEST_ZIP}"
+            "${ASSETS_DIR}/SHA256SUMS.txt"
+          )
+
+          if [[ "$IS_VERSION_TAG" != "true" ]]; then
+            git tag -f "$RELEASE_TAG" "$GITHUB_SHA"
+            git push --force origin "refs/tags/${RELEASE_TAG}"
+          fi
+
+          RELEASE_FLAGS=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            RELEASE_FLAGS+=(--prerelease)
+          else
+            RELEASE_FLAGS+=(--latest)
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+
+            # Remove stale versioned zips from prior versions on rolling releases.
+            if [[ "$IS_VERSION_TAG" != "true" ]]; then
+              while IFS= read -r asset_name; do
+                [[ -n "$asset_name" ]] || continue
+                if [[ "$asset_name" == deskcamo-*-chrome.zip && "$asset_name" != "$VERSIONED_ZIP" ]]; then
+                  gh release delete-asset "$RELEASE_TAG" "$asset_name" --yes
+                fi
+              done < <(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+            fi
+
+            gh release edit "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE" \
+              "${RELEASE_FLAGS[@]}"
+          else
+            CREATE_FLAGS=("${RELEASE_FLAGS[@]}")
+            if [[ "$IS_VERSION_TAG" == "true" ]]; then
+              CREATE_FLAGS+=(--generate-notes)
+            fi
+
+            gh release create "$RELEASE_TAG" \
+              "${ASSETS[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$NOTES_FILE" \
+              "${CREATE_FLAGS[@]}"
+          fi

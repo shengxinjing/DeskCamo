@@ -27,7 +27,7 @@ export const BRAND_CONFIG = {
     },
     {
       id: 'social',
-      label: '作者主页 (X / B站 / 小红书)',
+      label: '作者主页 (x.com / B 站 / 小红书)',
       url: 'https://github.com/your-handle',
       isPlaceholder: true,
     },

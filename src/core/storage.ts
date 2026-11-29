@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
 
 let memorySettings: DeskCamoSettings = cloneSettings(DEFAULT_SETTINGS);
 const memoryListeners = new Set<(settings: DeskCamoSettings) => void>();
+let writeQueue: Promise<void> = Promise.resolve();
 
 function cloneSettings(settings: DeskCamoSettings): DeskCamoSettings {
   return {
@@ -167,31 +168,40 @@ export async function getSettings(): Promise<DeskCamoSettings> {
   return normalizeSettings(stored[STORAGE_KEY]);
 }
 
-export async function updateSettings(
+export function updateSettings(
   partial: Partial<DeskCamoSettings>,
 ): Promise<DeskCamoSettings> {
-  const current = await getSettings();
-  const next = normalizeSettings({
-    ...current,
-    ...partial,
-    enabledSites: {
-      ...current.enabledSites,
-      ...(partial.enabledSites ?? {}),
-    },
-    localBookmarks: partial.localBookmarks ?? current.localBookmarks,
-    readPostIds: partial.readPostIds ?? current.readPostIds,
-  });
+  const run = async (): Promise<DeskCamoSettings> => {
+    const current = await getSettings();
+    const next = normalizeSettings({
+      ...current,
+      ...partial,
+      enabledSites: {
+        ...current.enabledSites,
+        ...(partial.enabledSites ?? {}),
+      },
+      localBookmarks: partial.localBookmarks ?? current.localBookmarks,
+      readPostIds: partial.readPostIds ?? current.readPostIds,
+    });
 
-  if (!hasChromeStorage()) {
-    memorySettings = cloneSettings(next);
-    for (const listener of memoryListeners) {
-      listener(cloneSettings(next));
+    if (!hasChromeStorage()) {
+      memorySettings = cloneSettings(next);
+      for (const listener of memoryListeners) {
+        listener(cloneSettings(next));
+      }
+      return cloneSettings(next);
     }
-    return cloneSettings(next);
-  }
 
-  await chrome.storage.local.set({ [STORAGE_KEY]: next });
-  return cloneSettings(next);
+    await chrome.storage.local.set({ [STORAGE_KEY]: next });
+    return cloneSettings(next);
+  };
+
+  const queued = writeQueue.then(run, run);
+  writeQueue = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  return queued;
 }
 
 export function subscribeSettings(
@@ -223,4 +233,5 @@ export function subscribeSettings(
 export function resetMemoryStorageForTests(): void {
   memorySettings = cloneSettings(DEFAULT_SETTINGS);
   memoryListeners.clear();
+  writeQueue = Promise.resolve();
 }

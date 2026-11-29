@@ -64,6 +64,22 @@ describe('DeskCamo Phase 1 compliance', () => {
       for (const pattern of FORBIDDEN_TRADEMARK_PATTERNS) {
         expect(content, `Trademark match in ${filePath}`).not.toMatch(pattern);
       }
+      expect(content, `Non-domain Twitter mention in ${filePath}`).not.toMatch(
+        /\btwitter\b(?!\.com)/i,
+      );
+    }
+
+    const userFacingFiles = [
+      ...LOCALE_FILES.map((rel) => join(ROOT_DIR, rel)),
+      join(ROOT_DIR, 'src/config/brand.ts'),
+      ...collectTextFiles(join(ROOT_DIR, 'src/ui')),
+      ...collectTextFiles(join(ROOT_DIR, 'entrypoints/popup')),
+    ];
+    for (const filePath of userFacingFiles) {
+      const content = readFileSync(filePath, 'utf8');
+      expect(content, `Twitter trademark in user-facing ${filePath}`).not.toMatch(
+        /twitter/i,
+      );
     }
   });
 

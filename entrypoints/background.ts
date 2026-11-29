@@ -1,5 +1,13 @@
-import { SITE_IDS, SITE_REGISTRY } from '../src/config/sites';
-import { getSettings, subscribeSettings } from '../src/core/storage';
+import {
+  matchesOriginPattern,
+  SITE_IDS,
+  SITE_REGISTRY,
+} from '../src/config/sites';
+import {
+  getSettings,
+  subscribeSettings,
+  updateSettings,
+} from '../src/core/storage';
 import type { RuntimeMessage, RuntimeResponse, SiteId } from '../src/types';
 
 const DYNAMIC_SCRIPT_ID = 'deskcamo-site-skin';
@@ -66,6 +74,83 @@ async function performSync(): Promise<SiteId[]> {
 export function syncDynamicContentScripts(): Promise<SiteId[]> {
   syncChain = syncChain.then(performSync, performSync);
   return syncChain;
+}
+
+function originTouchedByRevoked(
+  siteOrigin: string,
+  revokedOrigins: string[],
+): boolean {
+  if (revokedOrigins.includes(siteOrigin)) {
+    return true;
+  }
+  const siteBaseUrl = siteOrigin.replace(/\*$/, '');
+  return revokedOrigins.some((pattern) => {
+    const patternBaseUrl = pattern.replace(/\*$/, '');
+    return (
+      matchesOriginPattern(siteBaseUrl, pattern) ||
+      matchesOriginPattern(patternBaseUrl, siteOrigin)
+    );
+  });
+}
+
+export async function handlePermissionsRemoved(
+  removed: chrome.permissions.Permissions,
+): Promise<void> {
+  await syncDynamicContentScripts();
+
+  const revokedOrigins = removed.origins ?? [];
+  const permissions = await chrome.permissions.getAll();
+  const grantedOrigins = new Set(permissions.origins ?? []);
+
+  const sitesToDisable: SiteId[] = [];
+  for (const siteId of SITE_IDS) {
+    const siteOrigins = SITE_REGISTRY[siteId].origins;
+    const touched =
+      revokedOrigins.length > 0 &&
+      siteOrigins.some((origin) =>
+        originTouchedByRevoked(origin, revokedOrigins),
+      );
+    const hasRemaining = siteOrigins.some((origin) =>
+      grantedOrigins.has(origin),
+    );
+    if (touched && !hasRemaining) {
+      sitesToDisable.push(siteId);
+    }
+  }
+
+  if (sitesToDisable.length > 0) {
+    const current = await getSettings();
+    const nextEnabledSites = { ...current.enabledSites };
+    let changed = false;
+    for (const siteId of sitesToDisable) {
+      if (nextEnabledSites[siteId]) {
+        nextEnabledSites[siteId] = false;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await updateSettings({ enabledSites: nextEnabledSites });
+    }
+  }
+
+  if (revokedOrigins.length > 0) {
+    const tabs = await chrome.tabs.query({});
+    await Promise.all(
+      tabs.map(async (tab) => {
+        if (typeof tab.id !== 'number') {
+          return;
+        }
+        try {
+          await chrome.tabs.sendMessage(tab.id, {
+            type: 'SITE_PERMISSION_REVOKED',
+            revokedOrigins,
+          } satisfies RuntimeMessage);
+        } catch {
+          // Ignore tabs without an active DeskCamo content script.
+        }
+      }),
+    );
+  }
 }
 
 async function ensureInjected(tabId: number): Promise<boolean> {
@@ -176,8 +261,8 @@ export default defineBackground(() => {
     void syncDynamicContentScripts();
   });
 
-  chrome.permissions.onRemoved.addListener(() => {
-    void syncDynamicContentScripts();
+  chrome.permissions.onRemoved.addListener((removed) => {
+    void handlePermissionsRemoved(removed);
   });
 
   subscribeSettings(() => {

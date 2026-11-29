@@ -31,7 +31,6 @@
 
 | 路径 | 用途 |
 |---|---|
-| `docs/SESSION_INIT_PROMPT.md` | 新会话一键接力上下文与当前待办（新开 Session 优先阅读） |
 | `docs/PROJECT_SPEC.md` | 完整 PRD、双皮肤设计规范、零接口技术架构与 Day-1 MVP 验收清单 |
 | `docs/MARKETING_AND_STORE_COPY.md` | Chrome 商店过审文案、短视频脚本、多平台首发贴与插件内关注栏文案 |
 | `assets/logos/busykoi/` | 主推原创 Logo 资产（摸鱼放松小鱼版：SVG + 16/48/128/512 PNG + 展示板） |

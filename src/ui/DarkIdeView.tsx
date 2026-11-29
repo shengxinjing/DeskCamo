@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
 import { formatPostAsCode, type CodeLine } from '../core/codeTemplates';
 import type {
@@ -9,6 +9,7 @@ import type {
   SiteTab,
   UnifiedPost,
 } from '../types';
+import { useInfiniteLoadMore } from './useInfiniteLoadMore';
 
 export interface DarkIdeViewProps {
   adapter: PlatformAdapter;
@@ -136,28 +137,13 @@ export function DarkIdeView({
     });
   }, [posts, settings.codeTemplate]);
 
-  useEffect(() => {
-    if (!isOverlayMode || !adapter.loadMore) {
-      return;
-    }
-    const sentinel = sentinelRef.current;
-    const root = scrollRootRef.current;
-    if (!sentinel || !root || typeof IntersectionObserver === 'undefined') {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          adapter.loadMore?.();
-        }
-      },
-      { root, rootMargin: '220px' },
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [isOverlayMode, adapter, posts.length]);
+  useInfiniteLoadMore({
+    enabled: isOverlayMode && Boolean(adapter.loadMore),
+    rootRef: scrollRootRef,
+    sentinelRef,
+    onLoadMore: () => adapter.loadMore?.(),
+    itemCount: posts.length,
+  });
 
   return (
     <div

@@ -98,6 +98,11 @@ export function DeskCamoApp({
     [settings.localBookmarks],
   );
 
+  const readPostIdSet = useMemo(
+    () => new Set(settings.readPostIds),
+    [settings.readPostIds],
+  );
+
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     let list = posts.filter((post) => {
@@ -116,18 +121,28 @@ export function DeskCamoApp({
       return true;
     });
 
-    if (sortMode === 'likes') {
-      list = [...list].sort(
-        (a, b) => (b.metrics.likes ?? 0) - (a.metrics.likes ?? 0),
-      );
-    } else if (sortMode === 'replies') {
-      list = [...list].sort(
-        (a, b) => (b.metrics.replies ?? 0) - (a.metrics.replies ?? 0),
-      );
+    if (adapter.mode === 'dom-observer-overlay') {
+      if (sortMode === 'likes') {
+        list = [...list].sort(
+          (a, b) => (b.metrics.likes ?? 0) - (a.metrics.likes ?? 0),
+        );
+      } else if (sortMode === 'replies') {
+        list = [...list].sort(
+          (a, b) => (b.metrics.replies ?? 0) - (a.metrics.replies ?? 0),
+        );
+      }
     }
 
     return list;
-  }, [posts, searchQuery, minLikes, sortMode, onlyBookmarks, bookmarkedIdSet]);
+  }, [
+    adapter.mode,
+    posts,
+    searchQuery,
+    minLikes,
+    sortMode,
+    onlyBookmarks,
+    bookmarkedIdSet,
+  ]);
 
   // Keep selectedPostId aligned with filteredPosts
   useEffect(() => {
@@ -143,16 +158,30 @@ export function DeskCamoApp({
     }
   }, [filteredPosts, selectedPostId]);
 
-  // Push filter + selection down to Mode A host DOM
+  // Push filter + selection + read status down to Mode A host DOM
   useEffect(() => {
     adapter.setFilterState?.({
       query: searchQuery,
       minLikes,
       bookmarkedIds: bookmarkedIdSet,
+      readPostIds: readPostIdSet,
       onlyBookmarks,
       selectedPostId,
     });
-  }, [adapter, searchQuery, minLikes, bookmarkedIdSet, onlyBookmarks, selectedPostId]);
+  }, [
+    adapter,
+    searchQuery,
+    minLikes,
+    bookmarkedIdSet,
+    readPostIdSet,
+    onlyBookmarks,
+    selectedPostId,
+  ]);
+
+  // Sync mediaMode to host adapter
+  useEffect(() => {
+    adapter.setMediaMode?.(settings.mediaMode);
+  }, [adapter, settings.mediaMode]);
 
   const handleSwitchTab = useCallback(
     (tabKey: string) => {
@@ -202,6 +231,13 @@ export function DeskCamoApp({
     },
     [settings.readPostIds, onUpdateSettings],
   );
+
+  // Sync native card clicks in Mode A back to selectedPostId
+  useEffect(() => {
+    return adapter.onSelectPost?.((postId) => {
+      handleSelectPost(postId);
+    });
+  }, [adapter, handleSelectPost]);
 
   // Track Shift key state & keyboard shortcuts
   useEffect(() => {
