@@ -10,6 +10,19 @@ import type {
 
 export const STORAGE_KEY = 'deskcamo_settings_v1';
 export const MAX_READ_POST_IDS = 500;
+export const MAX_PAUSED_PAGES = 200;
+export const DEFAULT_TERMINAL_HEIGHT = 200;
+export const MIN_TERMINAL_HEIGHT = 120;
+export const MAX_TERMINAL_HEIGHT = 720;
+
+export function clampTerminalHeight(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_TERMINAL_HEIGHT;
+  }
+  return Math.round(
+    Math.min(MAX_TERMINAL_HEIGHT, Math.max(MIN_TERMINAL_HEIGHT, value)),
+  );
+}
 
 export const DEFAULT_SETTINGS: DeskCamoSettings = {
   skin: 'ide',
@@ -25,7 +38,10 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
   },
   localBookmarks: {},
   readPostIds: [],
+  pausedPages: [],
   sheetDensity: 'compact',
+  sheetWrap: false,
+  terminalHeight: DEFAULT_TERMINAL_HEIGHT,
 };
 
 let memorySettings: DeskCamoSettings = cloneSettings(DEFAULT_SETTINGS);
@@ -38,7 +54,53 @@ function cloneSettings(settings: DeskCamoSettings): DeskCamoSettings {
     enabledSites: { ...settings.enabledSites },
     localBookmarks: { ...settings.localBookmarks },
     readPostIds: [...settings.readPostIds],
+    pausedPages: [...settings.pausedPages],
   };
+}
+
+export function normalizePausedPageKey(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const cleanPath =
+      parsed.pathname.length > 1
+        ? parsed.pathname.replace(/\/+$/, '') || '/'
+        : '/';
+    return `${parsed.origin.toLowerCase()}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function isPagePaused(
+  pausedPages: readonly string[],
+  rawUrl: string,
+): boolean {
+  const key = normalizePausedPageKey(rawUrl);
+  if (!key) {
+    return false;
+  }
+  return pausedPages.some((entry) => normalizePausedPageKey(entry) === key);
+}
+
+export function setPagePaused(
+  pausedPages: readonly string[],
+  rawUrl: string,
+  paused: boolean,
+): string[] {
+  const key = normalizePausedPageKey(rawUrl);
+  if (!key) {
+    return [...pausedPages];
+  }
+  const filtered = pausedPages.filter(
+    (entry) => normalizePausedPageKey(entry) !== key,
+  );
+  if (!paused) {
+    return filtered;
+  }
+  return [...filtered, key].slice(-MAX_PAUSED_PAGES);
 }
 
 function isValidSkin(value: unknown): value is SkinMode {
@@ -69,6 +131,29 @@ function normalizeReadPostIds(ids: unknown): string[] {
       seen.add(item);
       unique.push(item);
       if (unique.length >= MAX_READ_POST_IDS) {
+        break;
+      }
+    }
+  }
+  return unique.reverse();
+}
+
+function normalizePausedPages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (let i = raw.length - 1; i >= 0; i -= 1) {
+    const item = raw[i];
+    if (typeof item !== 'string') {
+      continue;
+    }
+    const key = normalizePausedPageKey(item);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      unique.push(key);
+      if (unique.length >= MAX_PAUSED_PAGES) {
         break;
       }
     }
@@ -146,9 +231,15 @@ export function normalizeSettings(raw: unknown): DeskCamoSettings {
     },
     localBookmarks: normalizeBookmarks(input.localBookmarks),
     readPostIds: normalizeReadPostIds(input.readPostIds),
+    pausedPages: normalizePausedPages(input.pausedPages),
     sheetDensity: isValidSheetDensity(input.sheetDensity)
       ? input.sheetDensity
       : DEFAULT_SETTINGS.sheetDensity,
+    sheetWrap:
+      typeof input.sheetWrap === 'boolean'
+        ? input.sheetWrap
+        : DEFAULT_SETTINGS.sheetWrap,
+    terminalHeight: clampTerminalHeight(input.terminalHeight),
   };
 }
 
@@ -168,10 +259,36 @@ export async function getSettings(): Promise<DeskCamoSettings> {
   return normalizeSettings(stored[STORAGE_KEY]);
 }
 
+function enqueueWrite(
+  run: () => Promise<DeskCamoSettings>,
+): Promise<DeskCamoSettings> {
+  const queued = writeQueue.then(run, run);
+  writeQueue = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  return queued;
+}
+
+async function persistSettings(
+  next: DeskCamoSettings,
+): Promise<DeskCamoSettings> {
+  if (!hasChromeStorage()) {
+    memorySettings = cloneSettings(next);
+    for (const listener of memoryListeners) {
+      listener(cloneSettings(next));
+    }
+    return cloneSettings(next);
+  }
+
+  await chrome.storage.local.set({ [STORAGE_KEY]: next });
+  return cloneSettings(next);
+}
+
 export function updateSettings(
   partial: Partial<DeskCamoSettings>,
 ): Promise<DeskCamoSettings> {
-  const run = async (): Promise<DeskCamoSettings> => {
+  return enqueueWrite(async () => {
     const current = await getSettings();
     const next = normalizeSettings({
       ...current,
@@ -182,26 +299,142 @@ export function updateSettings(
       },
       localBookmarks: partial.localBookmarks ?? current.localBookmarks,
       readPostIds: partial.readPostIds ?? current.readPostIds,
+      pausedPages: partial.pausedPages ?? current.pausedPages,
     });
 
-    if (!hasChromeStorage()) {
-      memorySettings = cloneSettings(next);
-      for (const listener of memoryListeners) {
-        listener(cloneSettings(next));
-      }
-      return cloneSettings(next);
+    return persistSettings(next);
+  });
+}
+
+export function updateReadPostIds(delta: {
+  add?: readonly string[];
+  remove?: readonly string[];
+}): Promise<DeskCamoSettings> {
+  const addList = delta.add ?? [];
+  const removeList = delta.remove ?? [];
+
+  return enqueueWrite(async () => {
+    const current = await getSettings();
+    if (addList.length === 0 && removeList.length === 0) {
+      return cloneSettings(current);
     }
 
-    await chrome.storage.local.set({ [STORAGE_KEY]: next });
-    return cloneSettings(next);
+    const removeSet = new Set(
+      removeList.filter((id) => typeof id === 'string' && id.length > 0),
+    );
+    const addValid = addList.filter(
+      (id) => typeof id === 'string' && id.length > 0,
+    );
+    const addSet = new Set(addValid);
+
+    const base = current.readPostIds.filter(
+      (id) => !removeSet.has(id) && !addSet.has(id),
+    );
+    const dedupedAdd: string[] = [];
+    const seenAdd = new Set<string>();
+    for (let i = addValid.length - 1; i >= 0; i -= 1) {
+      const id = addValid[i]!;
+      if (!seenAdd.has(id)) {
+        seenAdd.add(id);
+        dedupedAdd.push(id);
+      }
+    }
+    dedupedAdd.reverse();
+
+    const combined = [...base, ...dedupedAdd];
+    const nextReadIds =
+      combined.length > MAX_READ_POST_IDS
+        ? combined.slice(-MAX_READ_POST_IDS)
+        : combined;
+
+    const isIdentical =
+      nextReadIds.length === current.readPostIds.length &&
+      nextReadIds.every((id, idx) => id === current.readPostIds[idx]);
+
+    if (isIdentical) {
+      return cloneSettings(current);
+    }
+
+    const next = normalizeSettings({
+      ...current,
+      readPostIds: nextReadIds,
+    });
+    return persistSettings(next);
+  });
+}
+
+export interface ReadPostIdBatcher {
+  markRead: (id: string) => void;
+  toggleRead: (id: string, shouldBeRead: boolean) => void;
+  flush: () => Promise<void>;
+  cancel: () => void;
+}
+
+export function createReadPostIdBatcher(delayMs = 250): ReadPostIdBatcher {
+  const safeDelay = Math.max(0, delayMs);
+  const pendingAdds = new Set<string>();
+  const pendingRemoves = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = async (): Promise<void> => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pendingAdds.size === 0 && pendingRemoves.size === 0) {
+      return;
+    }
+    const add = Array.from(pendingAdds);
+    const remove = Array.from(pendingRemoves);
+    pendingAdds.clear();
+    pendingRemoves.clear();
+    await updateReadPostIds({ add, remove });
   };
 
-  const queued = writeQueue.then(run, run);
-  writeQueue = queued.then(
-    () => undefined,
-    () => undefined,
-  );
-  return queued;
+  const scheduleFlush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      void flush();
+    }, safeDelay);
+  };
+
+  return {
+    markRead: (id: string) => {
+      if (!id) {
+        return;
+      }
+      pendingRemoves.delete(id);
+      pendingAdds.delete(id);
+      pendingAdds.add(id);
+      scheduleFlush();
+    },
+    toggleRead: (id: string, shouldBeRead: boolean) => {
+      if (!id) {
+        return;
+      }
+      if (shouldBeRead) {
+        pendingRemoves.delete(id);
+        pendingAdds.delete(id);
+        pendingAdds.add(id);
+      } else {
+        pendingAdds.delete(id);
+        pendingRemoves.add(id);
+      }
+      scheduleFlush();
+    },
+    flush,
+    cancel: () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pendingAdds.clear();
+      pendingRemoves.clear();
+    },
+  };
 }
 
 export function subscribeSettings(

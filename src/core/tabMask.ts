@@ -30,6 +30,75 @@ const ALL_MASKED_FAVICONS = new Set<string>([
   getMaskedFaviconDataUri('sheet'),
 ]);
 
+const WRITE_WINDOW_MS = 1000;
+const MAX_WRITES_PER_WINDOW = 10;
+const COALESCED_RETRY_DELAY_MS = 120;
+
+function isTitleNode(node: Node | null): boolean {
+  if (!node) {
+    return false;
+  }
+  if (node.nodeType === 1) {
+    return (node as Element).tagName === 'TITLE';
+  }
+  return node.parentElement?.tagName === 'TITLE';
+}
+
+function nodeTouchesTitleOrLink(node: Node): boolean {
+  if (node.nodeType === 3) {
+    return node.parentElement?.tagName === 'TITLE';
+  }
+  if (node.nodeType !== 1) {
+    return false;
+  }
+  const el = node as Element;
+  if (el.tagName === 'TITLE' || el.tagName === 'LINK') {
+    return true;
+  }
+  return el.querySelector('title, link') !== null;
+}
+
+function isRelevantHeadMutation(record: MutationRecord): boolean {
+  if (record.type === 'characterData') {
+    return isTitleNode(record.target);
+  }
+
+  if (record.type === 'attributes') {
+    if (record.target.nodeType !== 1) {
+      return false;
+    }
+    const el = record.target as Element;
+    if (el.tagName !== 'LINK') {
+      return false;
+    }
+    if (el.getAttribute('data-deskcamo-favicon') === 'true') {
+      return false;
+    }
+    if (record.attributeName === 'rel') {
+      return true;
+    }
+    return (el.getAttribute('rel') ?? '').toLowerCase().includes('icon');
+  }
+
+  if (record.type === 'childList') {
+    if (isTitleNode(record.target)) {
+      return true;
+    }
+    for (const node of Array.from(record.addedNodes)) {
+      if (nodeTouchesTitleOrLink(node)) {
+        return true;
+      }
+    }
+    for (const node of Array.from(record.removedNodes)) {
+      if (nodeTouchesTitleOrLink(node)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 interface SnapshotIconLink {
   href: string;
   rel: string;
@@ -45,6 +114,8 @@ export class TabMaskController {
   private injectedIconEl: HTMLLinkElement | null = null;
   private headObserver: MutationObserver | null = null;
   private isApplying = false;
+  private recentWriteTimestamps: number[] = [];
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(doc: Document = document) {
     this.doc = doc;
@@ -59,14 +130,18 @@ export class TabMaskController {
   }
 
   apply(skin: SkinMode): void {
-    if (!this.active) {
+    const isInitialActivation = !this.active;
+    if (isInitialActivation) {
       this.originalTitle = this.doc.title;
       this.active = true;
-      this.startHeadObserver();
     }
 
     this.currentSkin = skin;
     this.syncTitleAndIcons();
+
+    if (isInitialActivation) {
+      this.startHeadObserver();
+    }
   }
 
   restore(): void {
@@ -115,28 +190,69 @@ export class TabMaskController {
     this.restore();
   }
 
-  private syncTitleAndIcons(): void {
+  private syncTitleAndIcons(): boolean {
     if (!this.active || this.isApplying) {
-      return;
+      return false;
     }
+
+    const expectedTitle = MASKED_TITLES[this.currentSkin];
+    const expectedDataUri = getMaskedFaviconDataUri(this.currentSkin);
+
+    for (const el of Array.from(this.originalIcons.keys())) {
+      if (!el.isConnected) {
+        this.originalIcons.delete(el);
+      }
+    }
+
+    const headScope = this.doc.head ?? this.doc.documentElement ?? this.doc;
+    const siteLinks = Array.from(
+      headScope.querySelectorAll<HTMLLinkElement>(
+        'link[rel*="icon"]:not([data-deskcamo-favicon="true"])',
+      ),
+    );
+
+    const currentTitle = this.doc.title;
+    if (
+      currentTitle &&
+      currentTitle !== MASKED_TITLES.ide &&
+      currentTitle !== MASKED_TITLES.sheet &&
+      !this.originalTitle
+    ) {
+      this.originalTitle = currentTitle;
+    }
+
+    const needsTitleWrite = currentTitle !== expectedTitle;
+    const needsSiteIconWrite = siteLinks.some((el) => {
+      const currentHref = el.getAttribute('href') ?? '';
+      return (
+        !this.originalIcons.has(el) ||
+        currentHref !== expectedDataUri ||
+        el.getAttribute('type') !== 'image/svg+xml'
+      );
+    });
+    const needsInjectedCleanup =
+      siteLinks.length > 0 && this.injectedIconEl !== null;
+    const needsInjectedWrite =
+      siteLinks.length === 0 &&
+      (!this.injectedIconEl ||
+        !this.injectedIconEl.isConnected ||
+        this.injectedIconEl.getAttribute('href') !== expectedDataUri);
+
+    if (
+      !needsTitleWrite &&
+      !needsSiteIconWrite &&
+      !needsInjectedCleanup &&
+      !needsInjectedWrite
+    ) {
+      return false;
+    }
+
+    let wroteDom = false;
     this.isApplying = true;
     try {
-      const expectedTitle = MASKED_TITLES[this.currentSkin];
-      if (this.doc.title !== expectedTitle) {
+      if (needsTitleWrite) {
         this.doc.title = expectedTitle;
-      }
-
-      const expectedDataUri = getMaskedFaviconDataUri(this.currentSkin);
-      const siteLinks = Array.from(
-        this.doc.querySelectorAll<HTMLLinkElement>(
-          'link[rel*="icon"]:not([data-deskcamo-favicon="true"])',
-        ),
-      );
-
-      for (const el of Array.from(this.originalIcons.keys())) {
-        if (!el.isConnected) {
-          this.originalIcons.delete(el);
-        }
+        wroteDom = true;
       }
 
       for (const el of siteLinks) {
@@ -159,9 +275,11 @@ export class TabMaskController {
 
         if (currentHref !== expectedDataUri) {
           el.setAttribute('href', expectedDataUri);
+          wroteDom = true;
         }
         if (el.getAttribute('type') !== 'image/svg+xml') {
           el.setAttribute('type', 'image/svg+xml');
+          wroteDom = true;
         }
       }
 
@@ -169,6 +287,7 @@ export class TabMaskController {
         if (this.injectedIconEl) {
           this.injectedIconEl.remove();
           this.injectedIconEl = null;
+          wroteDom = true;
         }
       } else {
         if (!this.injectedIconEl || !this.injectedIconEl.isConnected) {
@@ -179,13 +298,51 @@ export class TabMaskController {
           const head = this.doc.head ?? this.doc.documentElement;
           head?.appendChild(link);
           this.injectedIconEl = link;
+          wroteDom = true;
         }
         if (this.injectedIconEl.getAttribute('href') !== expectedDataUri) {
           this.injectedIconEl.setAttribute('href', expectedDataUri);
+          wroteDom = true;
         }
       }
     } finally {
       this.isApplying = false;
+    }
+    return wroteDom;
+  }
+
+  private handleHeadMutations(records: MutationRecord[]): void {
+    if (!this.active || this.isApplying) {
+      return;
+    }
+    if (!records.some((record) => isRelevantHeadMutation(record))) {
+      return;
+    }
+
+    const now = Date.now();
+    this.recentWriteTimestamps = this.recentWriteTimestamps.filter(
+      (ts) => now - ts <= WRITE_WINDOW_MS,
+    );
+
+    if (this.recentWriteTimestamps.length >= MAX_WRITES_PER_WINDOW) {
+      if (this.retryTimer === null) {
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          if (!this.active) {
+            return;
+          }
+          const wrote = this.syncTitleAndIcons();
+          if (wrote) {
+            this.recentWriteTimestamps.push(Date.now());
+          }
+        }, COALESCED_RETRY_DELAY_MS);
+      }
+      return;
+    }
+
+    const wrote = this.syncTitleAndIcons();
+    if (wrote) {
+      this.recentWriteTimestamps.push(now);
     }
   }
 
@@ -198,8 +355,8 @@ export class TabMaskController {
       return;
     }
 
-    this.headObserver = new MutationObserver(() => {
-      this.syncTitleAndIcons();
+    this.headObserver = new MutationObserver((records) => {
+      this.handleHeadMutations(records);
     });
 
     this.headObserver.observe(target, {
@@ -212,6 +369,11 @@ export class TabMaskController {
   }
 
   private stopHeadObserver(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.recentWriteTimestamps = [];
     if (this.headObserver) {
       this.headObserver.disconnect();
       this.headObserver = null;

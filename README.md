@@ -41,8 +41,8 @@ Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo 
   - **Boss Key (`Alt+V` or double-tap `Esc`)**: Instantly switches to a full-screen work view (built-in TypeScript utility code or Q4 metrics sheet, plus local custom templates).
   - **Dynamic Tab Masking**: Replaces `document.title` and favicon with a neutral workspace title and SVG icon, automatically re-guarding against SPA title/icon mutations and restoring originals on pause.
 - **Strict Zero-API Dual-Mode Architecture**
-  - **Mode A (`css-skin`) for standard DOM feeds (`zhihu.com`)**: Scoped CSS skin + Shadow DOM workspace frame. Preserves 100% of native likes, comments, expand buttons, and tab navigation.
-  - **Mode B (`dom-observer-overlay`) for virtualized timelines (`x.com`)**: Avoids overriding card heights (which breaks React virtual scrolling). Uses a throttled `MutationObserver` to read rendered DOM posts into an isolated Shadow DOM view, syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, and bookmarks.
+  - **Mode B (`dom-observer-overlay`) for `zhihu.com` & `x.com`**: Uses a throttled `MutationObserver` to extract rendered DOM posts into an isolated Shadow DOM Dark IDE / Cloud Sheet workspace (avoiding layout breaks on virtualized timelines and CSS-conflict drift on complex feeds), syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, bookmarks, expand/collapse, and comments.
+  - **Mode A (`css-skin`) for planned lightweight static sites (V2EX / Hacker News / Reddit / LINUX DO)**: Scoped CSS skin + Shadow DOM workspace frame preserving native feed layout and interactions.
 - **100% Free & Open Source**
   - No accounts, no subscriptions, no popups - only a minimal status-bar entry for open-source links.
 
@@ -83,7 +83,7 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 
 | Site | Mode | Native Tabs | Status |
 |---|---|---|---|
-| `zhihu.com` (Zhihu) | Mode A (`css-skin`) | Recommend / Follow / Hot | Day-1 MVP |
+| `zhihu.com` (Zhihu) | Mode B (`dom-observer-overlay`) | Recommend / Follow / Hot | Day-1 MVP |
 | `x.com` (X) | Mode B (`dom-observer-overlay`) | For You / Following / Lists | Day-1 MVP |
 | V2EX / Hacker News / Reddit / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
 
@@ -96,7 +96,7 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 | `Alt + 1..9` | Switch tabs in Dark IDE skin |
 | `1..9` | Switch sheet tabs in Cloud Sheet skin / Mode A |
 | `j / k` or `Down / Up` | Move selected row / card |
-| `Space` | Toggle detail drawer (Mode B Sheet) or expand native card (Mode A) |
+| `Space` | Toggle detail drawer (Mode B Sheet) or expand/collapse post (IDE / Mode A) |
 
 ## Permissions & Privacy
 
@@ -149,6 +149,17 @@ Contributions and new site adapters are welcome! Every site integrates through t
 ```bash
 pnpm typecheck && pnpm test && pnpm build
 ```
+
+## Author & Follow
+
+Built by **Dasheng (`@shengxinjing` / 花果山大圣)**:
+
+- GitHub: [@shengxinjing](https://github.com/shengxinjing)
+- X: [@shengxj1](https://x.com/shengxj1)
+- YouTube: [@shengxj](https://www.youtube.com/@shengxj)
+- Bilibili: [花果山大圣](https://space.bilibili.com/26995758)
+- Xiaohongshu: [花果山大圣](https://www.xiaohongshu.com/user/profile/5c7f6b130000000016008ed7)
+- Douyin: Search Douyin ID `itdasheng` (花果山大圣)
 
 ## Disclaimer & License
 

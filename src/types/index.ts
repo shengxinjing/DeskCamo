@@ -41,6 +41,11 @@ export interface UnifiedPost {
   }>;
   url: string;
   comments?: UnifiedComment[];
+  liked?: boolean;
+  bookmarked?: boolean;
+  canExpand?: boolean;
+  isExpanded?: boolean;
+  canNativeAction?: boolean;
   /** Optional native DOM hook for zero-API click forwarding */
   nativeElement?: HTMLElement;
 }
@@ -83,10 +88,15 @@ export interface PlatformAdapter {
   isPostBookmarked?(postId: string): boolean;
   setFilterState?(state: AdapterFilterState): void;
   setMediaMode?(mode: MediaMode): void;
+  canExpandPost?(postId: string): boolean;
+  isPostExpanded?(postId: string): boolean;
   expandPost?(postId: string): boolean;
+  collapsePost?(postId: string): boolean;
+  loadComments?(postId: string): void;
   onMediaHover?(cb: (media: MediaPeekInfo | null) => void): () => void;
   onSelectPost?(cb: (postId: string) => void): () => void;
   notifyUrlChange?(): void;
+  setPaused?(paused: boolean): void;
 }
 
 export interface LocalBookmark {
@@ -108,7 +118,10 @@ export interface DeskCamoSettings {
   enabledSites: Record<SiteId, boolean>;
   localBookmarks: Record<string, LocalBookmark>;
   readPostIds: string[];
+  pausedPages: string[];
   sheetDensity: SheetDensity;
+  sheetWrap: boolean;
+  terminalHeight: number;
 }
 
 export type RuntimeMessage =

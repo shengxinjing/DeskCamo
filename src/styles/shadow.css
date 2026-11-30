@@ -28,6 +28,7 @@
 .dc-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'Courier New', monospace;
+  tab-size: 4;
 }
 
 /* Syntax token colors for Dark IDE */
@@ -41,7 +42,13 @@
   color: #9cdcfe;
 }
 .dc-tok-string {
-  color: #ce9178;
+  color: #dfa88a;
+}
+.dc-tok-heading {
+  color: #dcdcaa;
+}
+.dc-tok-quote {
+  color: #b8a9d9;
 }
 .dc-tok-number {
   color: #b5cea8;

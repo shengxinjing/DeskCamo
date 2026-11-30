@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MASKED_TITLES, TabMaskController } from '../src/core/tabMask';
 
 describe('TabMaskController', () => {
   beforeEach(() => {
     document.head.innerHTML = '';
     document.title = 'Original Social Feed';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('masks document title and existing favicon, then restores cleanly', () => {
@@ -112,5 +116,57 @@ describe('TabMaskController', () => {
     expect(newIcon.getAttribute('href')).toBe('https://example.com/new-shortcut.ico');
     expect(newIcon.getAttribute('rel')).toBe('shortcut icon');
     expect(newIcon.getAttribute('type')).toBe('image/x-icon');
+  });
+
+  it('ignores unrelated <style>/<script>/<meta> head injections without rewriting title or icons', async () => {
+    const icon = document.createElement('link');
+    icon.rel = 'icon';
+    icon.href = 'https://example.com/original.png';
+    document.head.appendChild(icon);
+
+    const controller = new TabMaskController(document);
+    controller.apply('ide');
+
+    const headQuerySpy = vi.spyOn(document.head, 'querySelectorAll');
+    const setAttrSpy = vi.spyOn(icon, 'setAttribute');
+
+    const style = document.createElement('style');
+    style.textContent = 'body { color: red; }';
+    const meta = document.createElement('meta');
+    meta.name = 'description';
+    meta.content = 'noise';
+    const script = document.createElement('script');
+    script.textContent = '/* noise */';
+    document.head.append(style, meta, script);
+
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(headQuerySpy).not.toHaveBeenCalled();
+    expect(setAttrSpy).not.toHaveBeenCalled();
+    expect(document.title).toBe(MASKED_TITLES.ide);
+
+    controller.restore();
+  });
+
+  it('rate-limits rapid title battles via coalesced retry while keeping single SPA edits immediate', async () => {
+    document.title = 'Initial';
+    const titleEl = document.head.querySelector('title')!;
+    const controller = new TabMaskController(document);
+    controller.apply('ide');
+
+    // Trigger 11 consecutive SPA title mutations within 1s
+    for (let i = 0; i < 11; i += 1) {
+      titleEl.textContent = `Aggressive SPA ${i}`;
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+
+    // Wait past the 120ms coalesced retry window
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(document.title).toBe(MASKED_TITLES.ide);
+
+    controller.restore();
+    expect(document.title).toBe('Initial');
   });
 });

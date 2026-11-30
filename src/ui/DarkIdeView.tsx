@@ -1,6 +1,25 @@
-import { useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { BRAND_CONFIG } from '../config/brand';
-import { formatPostAsCode, type CodeLine } from '../core/codeTemplates';
+import {
+  formatFileFooter,
+  formatFileHeader,
+  getCachedPostCodeLines,
+  type CodeLine,
+} from '../core/codeTemplates';
+import {
+  DEFAULT_TERMINAL_HEIGHT,
+  MAX_TERMINAL_HEIGHT,
+  MIN_TERMINAL_HEIGHT,
+} from '../core/storage';
 import type {
   CodeTemplate,
   DeskCamoSettings,
@@ -10,6 +29,7 @@ import type {
   UnifiedPost,
 } from '../types';
 import { useInfiniteLoadMore } from './useInfiniteLoadMore';
+import { useVirtualList } from './useVirtualList';
 
 export interface DarkIdeViewProps {
   adapter: PlatformAdapter;
@@ -18,12 +38,15 @@ export interface DarkIdeViewProps {
   activeTabKey: string;
   posts: UnifiedPost[];
   selectedPostId: string | null;
+  revealedMediaPostId: string | null;
   searchQuery: string;
   onlyBookmarks: boolean;
   explorerOpen: boolean;
   terminalOpen: boolean;
   searchOpen: boolean;
+  autoLoadPaused?: boolean;
   onSelectPost: (postId: string) => void;
+  onTogglePostMediaReveal: (postId: string) => void;
   onSwitchTab: (tabKey: string) => void;
   onChangeTemplate: (template: CodeTemplate) => void;
   onToggleMediaMode: () => void;
@@ -31,6 +54,7 @@ export interface DarkIdeViewProps {
   onToggleBoss: () => void;
   onToggleExplorer: () => void;
   onToggleTerminal: () => void;
+  onChangeTerminalHeight: (height: number) => void;
   onToggleSearch: () => void;
   onToggleOnlyBookmarks: () => void;
   onSearchChange: (q: string) => void;
@@ -41,6 +65,12 @@ export interface DarkIdeViewProps {
   ) => void;
   onHoverMedia: (media: MediaPeekInfo | null) => void;
   onToggleFollow: () => void;
+}
+
+interface IdeBlockEntry {
+  post: UnifiedPost;
+  lines: readonly CodeLine[];
+  startLine: number;
 }
 
 const TEMPLATE_EXT: Record<CodeTemplate, string> = {
@@ -79,8 +109,306 @@ function buildMediaChipText(post: UnifiedPost): string {
   if (vidCount > 0) {
     parts.push(`${vidCount} video${vidCount > 1 ? 's' : ''}`);
   }
-  return `// [media: ${parts.join(', ')} - hold Shift to peek]`;
+  return `// [media: ${parts.join(', ')} - press Shift or click to show]`;
 }
+
+function renderCodeLine(
+  line: CodeLine,
+  displayLineNumber: number,
+  reactKey: string,
+) {
+  const firstToken = line.tokens[0];
+  const hasIndent =
+    line.tokens.length > 1 &&
+    firstToken?.kind === 'plain' &&
+    /^[ \t]+$/.test(firstToken.text);
+  const contentTokens = hasIndent ? line.tokens.slice(1) : line.tokens;
+
+  return (
+    <div key={reactKey} className="flex hover:bg-[#2a2d2e]/70">
+      <span className="w-[40px] shrink-0 select-none pr-[10px] text-right text-[11px] text-[#858585]">
+        {displayLineNumber}
+      </span>
+      {hasIndent ? (
+        <span className="shrink-0 whitespace-pre">{firstToken.text}</span>
+      ) : null}
+      <span className="min-w-0 flex-1 max-w-[120ch] whitespace-pre-wrap break-words">
+        {contentTokens.map((tok, idx) => (
+          <span key={idx} className={`dc-tok-${tok.kind}`}>
+            {tok.text}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+interface IdePostBlockProps {
+  post: UnifiedPost;
+  lines: readonly CodeLine[];
+  startLine: number;
+  isSelected: boolean;
+  isLocalSaved: boolean;
+  isLiked: boolean;
+  isBookmarked: boolean;
+  canExpand: boolean;
+  isExpanded: boolean;
+  showMedia: boolean;
+  isCollapsedMediaMode: boolean;
+  measureElement: (key: string, el: HTMLElement | null) => void;
+  onSelectFromBlock: (postId: string) => void;
+  onTogglePostMediaReveal: (postId: string) => void;
+  onToggleLocalBookmark: (post: UnifiedPost) => void;
+  onTriggerNativeAction: (
+    postId: string,
+    action: 'like' | 'bookmark' | 'open',
+  ) => void;
+  onExpandPost: (postId: string) => void;
+  onCollapsePost: (postId: string) => void;
+  onOpenPostTerminal: (postId: string) => void;
+  onHoverMedia: (media: MediaPeekInfo | null) => void;
+}
+
+const IdePostBlock = memo(function IdePostBlock({
+  post,
+  lines,
+  startLine,
+  isSelected,
+  isLocalSaved,
+  isLiked,
+  isBookmarked,
+  canExpand,
+  isExpanded,
+  showMedia,
+  isCollapsedMediaMode,
+  measureElement,
+  onSelectFromBlock,
+  onTogglePostMediaReveal,
+  onToggleLocalBookmark,
+  onTriggerNativeAction,
+  onExpandPost,
+  onCollapsePost,
+  onOpenPostTerminal,
+  onHoverMedia,
+}: IdePostBlockProps) {
+  const wrapperRef = useCallback(
+    (el: HTMLElement | null) => {
+      measureElement(post.id, el);
+    },
+    [measureElement, post.id],
+  );
+
+  const commentCount = Math.max(
+    post.metrics.replies ?? 0,
+    post.comments?.length ?? 0,
+  );
+
+  return (
+    <div ref={wrapperRef} style={{ paddingBottom: '8px' }}>
+      <article
+        onClick={() => onSelectFromBlock(post.id)}
+        className={`rounded-[4px] border-l-2 py-[6px] pl-[6px] pr-[10px] transition-colors ${
+          isSelected
+            ? 'border-l-[#007acc] bg-[#252526]/70'
+            : 'border-l-transparent hover:bg-[#252526]/40'
+        }`}
+      >
+        {/* CodeLens Action Strip */}
+        <div className="mb-[4px] ml-[48px] flex flex-wrap items-center gap-[10px] text-[11px] text-[#858585]">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTriggerNativeAction(post.id, 'like');
+            }}
+            className={`hover:text-[#ffffff] ${isLiked ? 'text-[#f87171]' : ''}`}
+          >
+            {isLiked ? '♥ Liked' : '♡ Like'} ({post.metrics.likes ?? 0})
+          </button>
+          <span>|</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTriggerNativeAction(post.id, 'bookmark');
+            }}
+            className={`hover:text-[#ffffff] ${
+              isBookmarked ? 'text-[#38bdf8]' : ''
+            }`}
+          >
+            {isBookmarked ? 'Bookmark: On' : 'Bookmark'}
+          </button>
+          <span>|</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleLocalBookmark(post);
+            }}
+            className={`hover:text-[#ffffff] ${
+              isLocalSaved ? 'text-[#facc15]' : ''
+            }`}
+          >
+            {isLocalSaved ? '★ Saved' : '☆ Save Local'}
+          </button>
+          <span>|</span>
+          {canExpand ? (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExpandPost(post.id);
+                }}
+                className="text-[#4ec9b0] hover:text-[#ffffff]"
+              >
+                Expand Full
+              </button>
+              <span>|</span>
+            </>
+          ) : isExpanded ? (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCollapsePost(post.id);
+                }}
+                className="text-[#9cdcfe] hover:text-[#ffffff]"
+              >
+                Collapse
+              </button>
+              <span>|</span>
+            </>
+          ) : null}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPostTerminal(post.id);
+            }}
+            className="hover:text-[#ffffff]"
+          >
+            Comments ({commentCount})
+          </button>
+          <span>|</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTriggerNativeAction(post.id, 'open');
+            }}
+            className="hover:text-[#ffffff]"
+          >
+            Open -&gt;
+          </button>
+        </div>
+
+        {/* Formatted Code Lines */}
+        <div className="text-[12.5px] leading-[1.55]">
+          {lines.map((line, lineIdx) =>
+            renderCodeLine(
+              line,
+              startLine + lineIdx,
+              `${post.id}-line-${lineIdx}`,
+            ),
+          )}
+        </div>
+
+        {/* Inline Expand / Collapse Trigger */}
+        {canExpand ? (
+          <div className="mt-[4px] ml-[48px]">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onExpandPost(post.id);
+              }}
+              className="inline-flex cursor-pointer items-center gap-[6px] rounded border border-[#2d4f3c] bg-[#1b2e24]/80 px-[8px] py-[2px] text-[11px] text-[#4ec9b0] hover:border-[#4ec9b0] hover:bg-[#1f3b2c] hover:text-[#ffffff]"
+            >
+              <span>// ▸ Expand full content (in-place)</span>
+            </button>
+          </div>
+        ) : isExpanded ? (
+          <div className="mt-[4px] ml-[48px]">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCollapsePost(post.id);
+              }}
+              className="inline-flex cursor-pointer items-center gap-[6px] rounded border border-[#3c3c3c] bg-[#252526] px-[8px] py-[2px] text-[11px] text-[#9cdcfe] hover:border-[#007acc] hover:text-[#ffffff]"
+            >
+              <span>// ▾ Collapse full content</span>
+            </button>
+          </div>
+        ) : null}
+
+        {/* Media Shield (Collapsed vs Visible) */}
+        {post.media && post.media.length > 0 ? (
+          <div className="mt-[6px] ml-[48px]">
+            {!showMedia ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onHoverMedia(null);
+                  onSelectFromBlock(post.id);
+                  onTogglePostMediaReveal(post.id);
+                }}
+                onMouseEnter={() => {
+                  const first = post.media?.[0];
+                  if (first) {
+                    onHoverMedia({
+                      url: first.url,
+                      type: first.type,
+                      alt: first.alt,
+                      label: `${post.media?.length ?? 1} attachment(s) - release Shift to hide`,
+                    });
+                  }
+                }}
+                onMouseLeave={() => onHoverMedia(null)}
+                className="inline-flex cursor-pointer items-center gap-[8px] rounded border border-dashed border-[#3c3c3c] bg-[#252526] px-[8px] py-[3px] text-[11px] text-[#94a3b8] hover:border-[#007acc] hover:text-[#d4d4d4]"
+              >
+                <span>{buildMediaChipText(post)}</span>
+              </button>
+            ) : (
+              <div className="space-y-[6px]">
+                {isCollapsedMediaMode ? (
+                  <div className="inline-flex items-center gap-[8px] rounded border border-[#2d4f3c] bg-[#1b2e24] px-[8px] py-[2px] text-[11px] text-[#4ec9b0]">
+                    <span>// media visible - press Shift to hide</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePostMediaReveal(post.id);
+                      }}
+                      className="rounded border border-[#3c3c3c] bg-[#252526] px-[5px] py-[1px] text-[10px] text-[#d4d4d4] hover:border-[#007acc]"
+                    >
+                      [Hide]
+                    </button>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap gap-[8px]">
+                  {post.media.map((m, idx) => (
+                    <img
+                      key={`${post.id}-media-${idx}`}
+                      src={m.url}
+                      alt={m.alt ?? 'Attachment'}
+                      loading="lazy"
+                      decoding="async"
+                      className="max-h-[240px] rounded border border-[#3c3c3c] bg-[#141414] object-contain"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </article>
+    </div>
+  );
+});
 
 export function DarkIdeView({
   adapter,
@@ -89,12 +417,15 @@ export function DarkIdeView({
   activeTabKey,
   posts,
   selectedPostId,
+  revealedMediaPostId,
   searchQuery,
   onlyBookmarks,
   explorerOpen,
   terminalOpen,
   searchOpen,
+  autoLoadPaused = false,
   onSelectPost,
+  onTogglePostMediaReveal,
   onSwitchTab,
   onChangeTemplate,
   onToggleMediaMode,
@@ -102,6 +433,7 @@ export function DarkIdeView({
   onToggleBoss,
   onToggleExplorer,
   onToggleTerminal,
+  onChangeTerminalHeight,
   onToggleSearch,
   onToggleOnlyBookmarks,
   onSearchChange,
@@ -111,37 +443,300 @@ export function DarkIdeView({
   onToggleFollow,
 }: DarkIdeViewProps) {
   const isOverlayMode = adapter.mode === 'dom-observer-overlay';
-  const [terminalTab, setTerminalTab] = useState<'terminal' | 'problems'>(
-    'terminal',
+  const [terminalTab, setTerminalTab] = useState<'comments' | 'problems'>(
+    'comments',
+  );
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800,
+  );
+  const [draftTerminalHeight, setDraftTerminalHeight] = useState<number | null>(
+    null,
   );
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const scrollRootRef = useRef<HTMLDivElement | null>(null);
+  const mouseSelectedIdRef = useRef<string | null>(null);
+  const prevSelectedPostIdRef = useRef<string | null>(selectedPostId);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  const terminalOpenRef = useRef(terminalOpen);
+  terminalOpenRef.current = terminalOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleResize = () => {
+      setViewportHeight(window.innerHeight || 800);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const maxTerminalHeight = Math.max(
+    MIN_TERMINAL_HEIGHT,
+    Math.min(MAX_TERMINAL_HEIGHT, viewportHeight - 160),
+  );
+  const clampLiveTerminalHeight = useCallback(
+    (rawHeight: number) =>
+      Math.round(
+        Math.min(maxTerminalHeight, Math.max(MIN_TERMINAL_HEIGHT, rawHeight)),
+      ),
+    [maxTerminalHeight],
+  );
+  const effectiveTerminalHeight = clampLiveTerminalHeight(
+    draftTerminalHeight ?? settings.terminalHeight,
+  );
+  const isResizingTerminal = draftTerminalHeight !== null;
+
+  const handleResizePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+
+      dragCleanupRef.current?.();
+      const handleEl = event.currentTarget;
+      const pointerId = event.pointerId;
+      const startY = event.clientY;
+      const startHeight = effectiveTerminalHeight;
+      let latestHeight = startHeight;
+
+      setDraftTerminalHeight(startHeight);
+
+      try {
+        handleEl.setPointerCapture(pointerId);
+      } catch {
+        // Ignore pointer capture errors in synthetic environments.
+      }
+
+      const bodyStyle =
+        typeof document !== 'undefined' ? document.body?.style : null;
+      const prevCursor = bodyStyle?.cursor ?? '';
+      const prevUserSelect = bodyStyle?.userSelect ?? '';
+      if (bodyStyle) {
+        bodyStyle.cursor = 'ns-resize';
+        bodyStyle.userSelect = 'none';
+      }
+
+      let finished = false;
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) {
+          return;
+        }
+        latestHeight = clampLiveTerminalHeight(
+          startHeight + (startY - moveEvent.clientY),
+        );
+        setDraftTerminalHeight(latestHeight);
+      };
+
+      const finish = (commit: boolean) => {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        try {
+          if (handleEl.hasPointerCapture(pointerId)) {
+            handleEl.releasePointerCapture(pointerId);
+          }
+        } catch {
+          // Ignore pointer capture release errors.
+        }
+        if (bodyStyle) {
+          bodyStyle.cursor = prevCursor;
+          bodyStyle.userSelect = prevUserSelect;
+        }
+        dragCleanupRef.current = null;
+        setDraftTerminalHeight(null);
+        if (commit && latestHeight !== settings.terminalHeight) {
+          onChangeTerminalHeight(latestHeight);
+        }
+      };
+
+      const onPointerUp = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== pointerId) {
+          return;
+        }
+        finish(true);
+      };
+
+      const onPointerCancel = (cancelEvent: PointerEvent) => {
+        if (cancelEvent.pointerId !== pointerId) {
+          return;
+        }
+        finish(true);
+      };
+
+      dragCleanupRef.current = () => finish(false);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+    },
+    [
+      clampLiveTerminalHeight,
+      effectiveTerminalHeight,
+      onChangeTerminalHeight,
+      settings.terminalHeight,
+    ],
+  );
+
+  const handleResizeDoubleClick = useCallback(() => {
+    const resetHeight = clampLiveTerminalHeight(DEFAULT_TERMINAL_HEIGHT);
+    onChangeTerminalHeight(resetHeight);
+  }, [clampLiveTerminalHeight, onChangeTerminalHeight]);
+
+  const handleResizeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        onChangeTerminalHeight(
+          clampLiveTerminalHeight(effectiveTerminalHeight + 24),
+        );
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        onChangeTerminalHeight(
+          clampLiveTerminalHeight(effectiveTerminalHeight - 24),
+        );
+      }
+    },
+    [
+      clampLiveTerminalHeight,
+      effectiveTerminalHeight,
+      onChangeTerminalHeight,
+    ],
+  );
 
   const ext = TEMPLATE_EXT[settings.codeTemplate];
   const bookmarkCount = Object.keys(settings.localBookmarks).length;
 
-  const selectedPost = useMemo(
-    () => posts.find((p) => p.id === selectedPostId) ?? posts[0] ?? null,
-    [posts, selectedPostId],
+  const selectedIndex = useMemo(() => {
+    if (!selectedPostId) {
+      return posts.length > 0 ? 0 : -1;
+    }
+    const idx = posts.findIndex((p) => p.id === selectedPostId);
+    return idx >= 0 ? idx : posts.length > 0 ? 0 : -1;
+  }, [posts, selectedPostId]);
+
+  const selectedPost =
+    selectedIndex >= 0 ? (posts[selectedIndex] ?? null) : null;
+
+  const headerLines = useMemo(
+    () => formatFileHeader(adapter.id, activeTabKey, settings.codeTemplate),
+    [adapter.id, activeTabKey, settings.codeTemplate],
   );
 
-  const renderedBlocks = useMemo(() => {
-    let lineCursor = 1;
-    return posts.map((post) => {
-      const lines: CodeLine[] = formatPostAsCode(post, settings.codeTemplate, {
-        startLine: lineCursor,
-        wrapWidth: 78,
-      });
-      lineCursor += lines.length + 1;
-      return { post, lines };
+  const { blockEntries, footerLines } = useMemo(() => {
+    let lineCursor = headerLines.length > 0 ? headerLines.length + 1 : 1;
+    const entries: IdeBlockEntry[] = posts.map((post) => {
+      const lines = getCachedPostCodeLines(post, settings.codeTemplate, 110);
+      const startLine = lineCursor;
+      lineCursor += lines.length;
+      return { post, lines, startLine };
     });
-  }, [posts, settings.codeTemplate]);
+    const footer = formatFileFooter(settings.codeTemplate, lineCursor);
+    return { blockEntries: entries, footerLines: footer };
+  }, [headerLines.length, posts, settings.codeTemplate]);
+
+  const getItemKey = useCallback((entry: IdeBlockEntry) => entry.post.id, []);
+
+  const estimateHeight = useCallback(
+    (entry: IdeBlockEntry) => {
+      const showMedia =
+        settings.mediaMode === 'visible' ||
+        revealedMediaPostId === entry.post.id;
+      return (
+        48 +
+        entry.lines.length * 20 +
+        (entry.post.canExpand || entry.post.isExpanded ? 28 : 0) +
+        (entry.post.media?.length ? (showMedia ? 260 : 34) : 0)
+      );
+    },
+    [revealedMediaPostId, settings.mediaMode],
+  );
+
+  const virtualList = useVirtualList({
+    items: blockEntries,
+    scrollRootRef,
+    getItemKey,
+    estimateHeight,
+    overscan: 6,
+    resetKey: `${activeTabKey}:${settings.codeTemplate}`,
+  });
+  const { scrollToIndex } = virtualList;
+
+  useEffect(() => {
+    const prevId = prevSelectedPostIdRef.current;
+    prevSelectedPostIdRef.current = selectedPostId;
+    if (!isOverlayMode || !selectedPostId || selectedPostId === prevId) {
+      mouseSelectedIdRef.current = null;
+      return;
+    }
+    if (mouseSelectedIdRef.current === selectedPostId) {
+      mouseSelectedIdRef.current = null;
+      return;
+    }
+    if (selectedIndex >= 0) {
+      scrollToIndex(selectedIndex, 'nearest');
+    }
+  }, [isOverlayMode, scrollToIndex, selectedIndex, selectedPostId]);
+
+  const handleSelectFromBlock = useCallback(
+    (postId: string) => {
+      mouseSelectedIdRef.current = postId;
+      onSelectPost(postId);
+    },
+    [onSelectPost],
+  );
+
+  const handleExpandPost = useCallback(
+    (postId: string) => {
+      adapter.expandPost?.(postId);
+    },
+    [adapter],
+  );
+
+  const handleCollapsePost = useCallback(
+    (postId: string) => {
+      adapter.collapsePost?.(postId);
+    },
+    [adapter],
+  );
+
+  const handleOpenPostTerminal = useCallback(
+    (postId: string) => {
+      mouseSelectedIdRef.current = postId;
+      onSelectPost(postId);
+      adapter.loadComments?.(postId);
+      if (!terminalOpenRef.current) {
+        onToggleTerminal();
+      }
+    },
+    [adapter, onSelectPost, onToggleTerminal],
+  );
+
+  const handleManualLoadMore = useCallback(() => {
+    adapter.loadMore?.();
+  }, [adapter]);
 
   useInfiniteLoadMore({
     enabled: isOverlayMode && Boolean(adapter.loadMore),
+    paused: autoLoadPaused,
     rootRef: scrollRootRef,
     sentinelRef,
-    onLoadMore: () => adapter.loadMore?.(),
+    onLoadMore: handleManualLoadMore,
     itemCount: posts.length,
   });
 
@@ -196,7 +791,7 @@ export function DarkIdeView({
             </button>
             <button
               type="button"
-              title="Terminal Panel"
+              title="Comments Panel"
               onClick={onToggleTerminal}
               className={`flex h-[34px] w-[34px] items-center justify-center rounded text-[12px] transition-colors ${
                 terminalOpen
@@ -251,6 +846,7 @@ export function DarkIdeView({
                     <button
                       key={tab.key}
                       type="button"
+                      title={`${tab.key}.${ext} (${tab.label})`}
                       onClick={() => onSwitchTab(tab.key)}
                       className={`flex w-full items-center justify-between px-[26px] py-[4px] text-left text-[11.5px] transition-colors ${
                         isActive
@@ -367,6 +963,14 @@ export function DarkIdeView({
               >
                 Sheet
               </button>
+              <button
+                type="button"
+                onClick={onToggleFollow}
+                title={BRAND_CONFIG.followBarTitleZh}
+                className="ml-[2px] rounded border border-[#3c3c3c] bg-[#2d2d2d] px-[7px] py-[2px] text-[11px] font-medium text-[#fcd34d] hover:bg-[#3c3c3c]"
+              >
+                ★ {BRAND_CONFIG.followButtonLabelZh}
+              </button>
             </div>
           </header>
 
@@ -399,7 +1003,7 @@ export function DarkIdeView({
               ref={scrollRootRef}
               className="flex-1 overflow-y-auto bg-[#1e1e1e] px-[10px] py-[8px] dc-scroll-dark pointer-events-auto"
             >
-              {renderedBlocks.length === 0 ? (
+              {blockEntries.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-[8px] text-[12px] text-[#858585]">
                   <div>
                     // Waiting for feed nodes in DOM ({adapter.displayName} /{' '}
@@ -411,155 +1015,93 @@ export function DarkIdeView({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-[14px]">
-                  {renderedBlocks.map(({ post, lines }) => {
+                <div>
+                  {headerLines.length > 0 ? (
+                    <div className="mb-[8px] border-l-2 border-l-transparent pl-[6px] pr-[10px] text-[12.5px] leading-[1.55]">
+                      {headerLines.map((line) =>
+                        renderCodeLine(
+                          line,
+                          line.lineNumber,
+                          `header-${line.lineNumber}`,
+                        ),
+                      )}
+                    </div>
+                  ) : null}
+
+                  {virtualList.topSpacerHeight > 0 ? (
+                    <div
+                      aria-hidden="true"
+                      style={{ height: `${virtualList.topSpacerHeight}px` }}
+                    />
+                  ) : null}
+
+                  {virtualList.visibleItems.map(({ item: entry }) => {
+                    const { post, lines, startLine } = entry;
                     const isSelected = selectedPost?.id === post.id;
                     const isLocalSaved = Boolean(
                       settings.localBookmarks[post.id],
                     );
-                    const isLiked = adapter.isPostLiked?.(post.id) ?? false;
+                    const isLiked =
+                      post.liked ?? adapter.isPostLiked?.(post.id) ?? false;
                     const isBookmarked =
-                      adapter.isPostBookmarked?.(post.id) ?? false;
-                    const commentCount =
-                      post.comments?.length ?? post.metrics.replies ?? 0;
+                      post.bookmarked ??
+                      adapter.isPostBookmarked?.(post.id) ??
+                      false;
+                    const canExpand =
+                      post.canExpand ?? adapter.canExpandPost?.(post.id) ?? false;
+                    const isExpanded =
+                      post.isExpanded ??
+                      adapter.isPostExpanded?.(post.id) ??
+                      false;
+                    const showMedia =
+                      settings.mediaMode === 'visible' ||
+                      revealedMediaPostId === post.id;
 
                     return (
-                      <article
+                      <IdePostBlock
                         key={post.id}
-                        onClick={() => onSelectPost(post.id)}
-                        className={`rounded-[4px] border-l-2 py-[6px] pl-[6px] pr-[10px] transition-colors ${
-                          isSelected
-                            ? 'border-l-[#007acc] bg-[#252526]/70'
-                            : 'border-l-transparent hover:bg-[#252526]/40'
-                        }`}
-                      >
-                        {/* CodeLens Action Strip */}
-                        <div className="mb-[4px] ml-[48px] flex flex-wrap items-center gap-[10px] text-[11px] text-[#858585]">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onTriggerNativeAction(post.id, 'like');
-                            }}
-                            className={`hover:text-[#ffffff] ${
-                              isLiked ? 'text-[#f87171]' : ''
-                            }`}
-                          >
-                            {isLiked ? '♥ Liked' : '♡ Like'} (
-                            {post.metrics.likes ?? 0})
-                          </button>
-                          <span>|</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onTriggerNativeAction(post.id, 'bookmark');
-                            }}
-                            className={`hover:text-[#ffffff] ${
-                              isBookmarked ? 'text-[#38bdf8]' : ''
-                            }`}
-                          >
-                            {isBookmarked ? 'Bookmark: On' : 'Bookmark'}
-                          </button>
-                          <span>|</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleLocalBookmark(post);
-                            }}
-                            className={`hover:text-[#ffffff] ${
-                              isLocalSaved ? 'text-[#facc15]' : ''
-                            }`}
-                          >
-                            {isLocalSaved ? '★ Saved' : '☆ Save Local'}
-                          </button>
-                          <span>|</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectPost(post.id);
-                              if (!terminalOpen) {
-                                onToggleTerminal();
-                              }
-                            }}
-                            className="hover:text-[#ffffff]"
-                          >
-                            Terminal ({commentCount})
-                          </button>
-                          <span>|</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onTriggerNativeAction(post.id, 'open');
-                            }}
-                            className="hover:text-[#ffffff]"
-                          >
-                            Open -&gt;
-                          </button>
-                        </div>
-
-                        {/* Formatted Code Lines */}
-                        <div className="text-[12.5px] leading-[1.55]">
-                          {lines.map((line) => (
-                            <div
-                              key={line.lineNumber}
-                              className="flex hover:bg-[#2a2d2e]/70"
-                            >
-                              <span className="w-[40px] shrink-0 select-none pr-[10px] text-right text-[11px] text-[#858585]">
-                                {line.lineNumber}
-                              </span>
-                              <span className="whitespace-pre-wrap break-words">
-                                {line.tokens.map((tok, idx) => (
-                                  <span key={idx} className={`dc-tok-${tok.kind}`}>
-                                    {tok.text}
-                                  </span>
-                                ))}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Media Shield (Collapsed vs Visible) */}
-                        {post.media && post.media.length > 0 ? (
-                          <div className="mt-[6px] ml-[48px]">
-                            {settings.mediaMode === 'collapsed' ? (
-                              <div
-                                onMouseEnter={() => {
-                                  const first = post.media?.[0];
-                                  if (first) {
-                                    onHoverMedia({
-                                      url: first.url,
-                                      type: first.type,
-                                      alt: first.alt,
-                                      label: `${post.media?.length ?? 1} attachment(s) - release Shift to hide`,
-                                    });
-                                  }
-                                }}
-                                onMouseLeave={() => onHoverMedia(null)}
-                                className="inline-flex cursor-zoom-in items-center gap-[8px] rounded border border-dashed border-[#3c3c3c] bg-[#252526] px-[8px] py-[3px] text-[11px] text-[#94a3b8]"
-                              >
-                                <span>{buildMediaChipText(post)}</span>
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap gap-[8px]">
-                                {post.media.map((m, idx) => (
-                                  <img
-                                    key={`${post.id}-media-${idx}`}
-                                    src={m.url}
-                                    alt={m.alt ?? 'Attachment'}
-                                    className="max-h-[180px] rounded border border-[#3c3c3c] object-cover"
-                                  />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ) : null}
-                      </article>
+                        post={post}
+                        lines={lines}
+                        startLine={startLine}
+                        isSelected={isSelected}
+                        isLocalSaved={isLocalSaved}
+                        isLiked={isLiked}
+                        isBookmarked={isBookmarked}
+                        canExpand={canExpand}
+                        isExpanded={isExpanded}
+                        showMedia={showMedia}
+                        isCollapsedMediaMode={settings.mediaMode === 'collapsed'}
+                        measureElement={virtualList.measureElement}
+                        onSelectFromBlock={handleSelectFromBlock}
+                        onTogglePostMediaReveal={onTogglePostMediaReveal}
+                        onToggleLocalBookmark={onToggleLocalBookmark}
+                        onTriggerNativeAction={onTriggerNativeAction}
+                        onExpandPost={handleExpandPost}
+                        onCollapsePost={handleCollapsePost}
+                        onOpenPostTerminal={handleOpenPostTerminal}
+                        onHoverMedia={onHoverMedia}
+                      />
                     );
                   })}
+
+                  {virtualList.bottomSpacerHeight > 0 ? (
+                    <div
+                      aria-hidden="true"
+                      style={{ height: `${virtualList.bottomSpacerHeight}px` }}
+                    />
+                  ) : null}
+
+                  {footerLines.length > 0 ? (
+                    <div className="border-l-2 border-l-transparent pl-[6px] pr-[10px] text-[12.5px] leading-[1.55]">
+                      {footerLines.map((line) =>
+                        renderCodeLine(
+                          line,
+                          line.lineNumber,
+                          `footer-${line.lineNumber}`,
+                        ),
+                      )}
+                    </div>
+                  ) : null}
 
                   <div
                     ref={sentinelRef}
@@ -567,7 +1109,7 @@ export function DarkIdeView({
                   >
                     <button
                       type="button"
-                      onClick={() => adapter.loadMore?.()}
+                      onClick={handleManualLoadMore}
                       className="rounded border border-[#3c3c3c] bg-[#252526] px-[12px] py-[5px] text-[11px] text-[#cccccc] hover:border-[#007acc]"
                     >
                       // Sync More Posts from Host Stream
@@ -581,21 +1123,63 @@ export function DarkIdeView({
             <div className="flex-1 min-h-0 pointer-events-none" />
           )}
 
-          {/* Collapsible Bottom TERMINAL / PROBLEMS Panel (168px) */}
+          {/* Collapsible Resizable Bottom COMMENTS / PROBLEMS Panel */}
           {terminalOpen ? (
-            <section className="flex h-[168px] shrink-0 flex-col border-t border-[#3c3c3c] bg-[#1e1e1e] text-[11.5px] pointer-events-auto">
-              <div className="flex h-[28px] shrink-0 items-center justify-between border-b border-[#2d2d2d] px-[12px]">
+            <section
+              style={{ height: `${effectiveTerminalHeight}px` }}
+              className="relative flex shrink-0 flex-col border-t border-[#3c3c3c] bg-[#1e1e1e] text-[11.5px] pointer-events-auto"
+            >
+              {/* Vertical Resize Handle */}
+              <div
+                role="separator"
+                tabIndex={0}
+                aria-orientation="horizontal"
+                aria-label="Resize comments panel height"
+                aria-valuemin={MIN_TERMINAL_HEIGHT}
+                aria-valuemax={maxTerminalHeight}
+                aria-valuenow={effectiveTerminalHeight}
+                title="Drag to resize height (double-click to reset)"
+                onPointerDown={handleResizePointerDown}
+                onDoubleClick={handleResizeDoubleClick}
+                onKeyDown={handleResizeKeyDown}
+                className={`group absolute inset-x-0 top-[-3px] z-10 flex h-[7px] cursor-ns-resize items-center justify-center touch-none select-none focus:outline-none ${
+                  isResizingTerminal ? 'bg-[#007acc]/35' : ''
+                }`}
+              >
+                <div
+                  className={`h-[2px] w-full transition-colors ${
+                    isResizingTerminal
+                      ? 'bg-[#007acc]'
+                      : 'bg-transparent group-hover:bg-[#007acc]/80 group-focus-visible:bg-[#007acc]'
+                  }`}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute h-[3px] w-[36px] rounded-full transition-colors ${
+                    isResizingTerminal
+                      ? 'bg-[#38bdf8]'
+                      : 'bg-[#4b5563]/70 group-hover:bg-[#38bdf8]'
+                  }`}
+                />
+              </div>
+
+              <div className="flex h-[28px] shrink-0 items-center justify-between border-b border-[#2d2d2d] px-[12px] select-none">
                 <div className="flex items-center gap-[16px] text-[11px]">
                   <button
                     type="button"
-                    onClick={() => setTerminalTab('terminal')}
+                    onClick={() => setTerminalTab('comments')}
                     className={`pb-[2px] ${
-                      terminalTab === 'terminal'
+                      terminalTab === 'comments'
                         ? 'border-b border-[#007acc] text-[#ffffff]'
                         : 'text-[#858585] hover:text-[#cccccc]'
                     }`}
                   >
-                    TERMINAL
+                    {selectedPost
+                      ? `COMMENTS (${Math.max(
+                          selectedPost.metrics.replies ?? 0,
+                          selectedPost.comments?.length ?? 0,
+                        )})`
+                      : 'COMMENTS'}
                   </button>
                   <button
                     type="button"
@@ -609,13 +1193,20 @@ export function DarkIdeView({
                     PROBLEMS (0)
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onToggleTerminal}
-                  className="rounded px-[6px] py-[1px] text-[11px] text-[#858585] hover:bg-[#2d2d2d] hover:text-[#ffffff]"
-                >
-                  x
-                </button>
+                <div className="flex items-center gap-[8px]">
+                  {isResizingTerminal ? (
+                    <span className="text-[10px] text-[#38bdf8]">
+                      {effectiveTerminalHeight}px
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={onToggleTerminal}
+                    className="rounded px-[6px] py-[1px] text-[11px] text-[#858585] hover:bg-[#2d2d2d] hover:text-[#ffffff]"
+                  >
+                    x
+                  </button>
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto px-[12px] py-[8px] dc-scroll-dark">
@@ -650,19 +1241,21 @@ export function DarkIdeView({
                       <div className="text-[#9ca3af]">
                         author={selectedPost.author.name}{' '}
                         {selectedPost.author.handle ?? ''} | likes=
-                        {selectedPost.metrics.likes ?? 0} | replies=
+                        {selectedPost.metrics.likes ?? 0} | comments=
                         {selectedPost.metrics.replies ?? 0}
                       </div>
                       <div className="text-[#858585]">
-                        {isOverlayMode
-                          ? '// Tip: Click "Open ->" on a post to load its /status/<id> thread replies into TERMINAL.'
-                          : '// Tip: Click native comment button on the Zhihu card below to expand comments.'}
+                        {adapter.loadComments
+                          ? '// Tip: Click "Comments (N)" on a post to load native comments here.'
+                          : isOverlayMode
+                            ? '// Tip: Click "Open ->" on a post to load its /status/<id> thread replies into COMMENTS.'
+                            : '// Tip: Click native comment button on the Zhihu card below to expand comments.'}
                       </div>
                     </div>
                   )
                 ) : (
                   <div className="text-[#858585]">
-                    // Select any post to inspect thread logs.
+                    // Select any post to inspect comments.
                   </div>
                 )}
               </div>
@@ -695,7 +1288,7 @@ export function DarkIdeView({
             onClick={onToggleTerminal}
             className="rounded px-[4px] hover:bg-white/15"
           >
-            Terminal
+            Comments
           </button>
           <button
             type="button"
@@ -703,13 +1296,6 @@ export function DarkIdeView({
             className="rounded px-[4px] hover:bg-white/15"
           >
             Boss: Alt+V
-          </button>
-          <button
-            type="button"
-            onClick={onToggleFollow}
-            className="rounded bg-white/15 px-[6px] py-[1px] font-medium hover:bg-white/25"
-          >
-            ★ {BRAND_CONFIG.followBarLabelZh}
           </button>
         </div>
       </footer>

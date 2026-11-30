@@ -7,9 +7,11 @@ import {
   matchesOriginPattern,
 } from '../src/config/sites';
 import { BossKeyController } from '../src/core/bossKey';
+import { applyPreCloakIfNeeded, savePreCloakHint } from '../src/core/preCloak';
 import {
   DEFAULT_SETTINGS,
   getSettings,
+  isPagePaused,
   subscribeSettings,
   updateSettings,
 } from '../src/core/storage';
@@ -79,19 +81,57 @@ function setHostAttributes(
   root.setAttribute('data-deskcamo-boss', bossActive ? 'true' : 'false');
 }
 
+function createHostAttributeSetter(siteId: SiteId) {
+  let lastSignature: string | null = null;
+  return (
+    active: boolean,
+    bossActive: boolean,
+    settings: DeskCamoSettings,
+  ): void => {
+    const signature = active
+      ? `1|${siteId}|${settings.skin}|${settings.codeTemplate}|${settings.mediaMode}|${settings.sheetDensity}|${bossActive ? '1' : '0'}`
+      : '0';
+    if (signature === lastSignature) {
+      return;
+    }
+    lastSignature = signature;
+    setHostAttributes(siteId, active, bossActive, settings);
+  };
+}
+
 export default defineContentScript({
   registration: 'runtime',
   matches: [...ALL_SITE_ORIGINS],
-  runAt: 'document_idle',
+  runAt: 'document_start',
   main() {
     const siteId = detectSiteFromUrl(window.location.href);
     if (!siteId || window.__DESKCAMO_MOUNTED__) {
       return;
     }
     window.__DESKCAMO_MOUNTED__ = true;
+    const clearPreCloak = applyPreCloakIfNeeded(document, window, siteId);
+    let preCloakRafId: number | null = null;
+    const releasePreCloak = (waitForPaint: boolean) => {
+      if (preCloakRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(preCloakRafId);
+        preCloakRafId = null;
+      }
+      if (!waitForPaint || typeof requestAnimationFrame !== 'function') {
+        clearPreCloak();
+        return;
+      }
+      preCloakRafId = requestAnimationFrame(() => {
+        preCloakRafId = null;
+        clearPreCloak();
+      });
+    };
 
     let currentSettings: DeskCamoSettings = DEFAULT_SETTINGS;
+    let settingsLoaded = false;
+    let permissionRevoked = false;
     let lastSiteEnabled = currentSettings.enabledSites[siteId];
+    let lastPagePaused = false;
+    let lastRenderedActive = false;
     let activeOverride: boolean | null = null;
     let bossActive = false;
 
@@ -99,11 +139,29 @@ export default defineContentScript({
     let hostEl: HTMLDivElement | null = null;
     let mountContainer: HTMLDivElement | null = null;
     let reactRoot: Root | null = null;
+    let lastTabMaskState: string | null = null;
 
     const tabMask = new TabMaskController(document);
+    const applyHostAttributes = createHostAttributeSetter(siteId);
+    const handleUpdateSettings = async (partial: Partial<DeskCamoSettings>) => {
+      await updateSettings(partial);
+    };
 
-    const isCurrentlyActive = (): boolean =>
-      activeOverride ?? currentSettings.enabledSites[siteId];
+    const isCurrentlyActive = (): boolean => {
+      if (permissionRevoked) {
+        return false;
+      }
+      if (activeOverride !== null) {
+        return activeOverride;
+      }
+      if (!settingsLoaded) {
+        return false;
+      }
+      return (
+        currentSettings.enabledSites[siteId] &&
+        !isPagePaused(currentSettings.pausedPages, window.location.href)
+      );
+    };
 
     const ensureMountedUi = () => {
       if (!hostEl) {
@@ -141,21 +199,31 @@ export default defineContentScript({
 
     const renderUi = () => {
       const active = isCurrentlyActive();
-      setHostAttributes(siteId, active, bossActive, currentSettings);
+      lastRenderedActive = active;
+      applyHostAttributes(active, bossActive, currentSettings);
 
       if (!active) {
         bossActive = false;
         bossKey.setEnabled(false);
-        tabMask.restore();
+        if (lastTabMaskState !== 'restored') {
+          lastTabMaskState = 'restored';
+          tabMask.restore();
+        }
         unmountUi();
         return;
       }
 
       bossKey.setEnabled(currentSettings.bossKeyEnabled);
-      if (currentSettings.maskTab) {
-        tabMask.apply(currentSettings.skin);
-      } else {
-        tabMask.restore();
+      const nextTabMaskState = currentSettings.maskTab
+        ? `apply:${currentSettings.skin}`
+        : 'restored';
+      if (nextTabMaskState !== lastTabMaskState) {
+        lastTabMaskState = nextTabMaskState;
+        if (currentSettings.maskTab) {
+          tabMask.apply(currentSettings.skin);
+        } else {
+          tabMask.restore();
+        }
       }
 
       ensureMountedUi();
@@ -166,9 +234,7 @@ export default defineContentScript({
             settings: currentSettings,
             bossActive,
             onToggleBoss: toggleBoss,
-            onUpdateSettings: async (partial) => {
-              await updateSettings(partial);
-            },
+            onUpdateSettings: handleUpdateSettings,
           }),
         );
       }
@@ -189,16 +255,41 @@ export default defineContentScript({
 
     const applySettings = (nextSettings: DeskCamoSettings) => {
       const nextSiteEnabled = nextSettings.enabledSites[siteId];
-      if (nextSiteEnabled !== lastSiteEnabled) {
+      const nextPagePaused = isPagePaused(
+        nextSettings.pausedPages,
+        window.location.href,
+      );
+      if (
+        !settingsLoaded ||
+        nextSiteEnabled !== lastSiteEnabled ||
+        nextPagePaused !== lastPagePaused
+      ) {
         lastSiteEnabled = nextSiteEnabled;
+        lastPagePaused = nextPagePaused;
         activeOverride = null;
       }
+      settingsLoaded = true;
       currentSettings = nextSettings;
+      savePreCloakHint(window, siteId, nextSettings);
       renderUi();
+      releasePreCloak(isCurrentlyActive());
     };
 
-    void getSettings().then(applySettings);
+    void getSettings()
+      .then(applySettings)
+      .catch(() => {
+        releasePreCloak(false);
+      });
     const unsubscribeSettings = subscribeSettings(applySettings);
+
+    const handleDomContentLoaded = () => {
+      adapter?.notifyUrlChange?.();
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', handleDomContentLoaded, {
+        once: true,
+      });
+    }
 
     // Watch SPA URL transitions on X and Zhihu
     let lastHref = window.location.href;
@@ -207,6 +298,16 @@ export default defineContentScript({
         return;
       }
       lastHref = window.location.href;
+      lastPagePaused = isPagePaused(
+        currentSettings.pausedPages,
+        window.location.href,
+      );
+      if (activeOverride !== null) {
+        activeOverride = null;
+      }
+      if (isCurrentlyActive() !== lastRenderedActive) {
+        renderUi();
+      }
       adapter?.notifyUrlChange?.();
     };
 
@@ -276,6 +377,7 @@ export default defineContentScript({
             matchesOriginPattern(window.location.href, pattern),
           )
         ) {
+          permissionRevoked = true;
           activeOverride = false;
           bossActive = false;
           renderUi();
@@ -294,6 +396,8 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(messageListener);
 
     const destroyAll = () => {
+      releasePreCloak(false);
+      document.removeEventListener('DOMContentLoaded', handleDomContentLoaded);
       chrome.runtime.onMessage.removeListener(messageListener);
       window.removeEventListener('popstate', handleUrlCheck);
       window.removeEventListener('hashchange', handleUrlCheck);
@@ -304,17 +408,20 @@ export default defineContentScript({
       unsubscribeSettings();
       bossKey.destroy();
       tabMask.destroy();
+      lastTabMaskState = 'restored';
       unmountUi();
-      setHostAttributes(siteId, false, false, currentSettings);
+      applyHostAttributes(false, false, currentSettings);
       window.__DESKCAMO_MOUNTED__ = false;
     };
 
     const handlePageHide = (event: PageTransitionEvent) => {
+      releasePreCloak(false);
       if (event.persisted) {
         bossKey.setEnabled(false);
         tabMask.restore();
+        lastTabMaskState = 'restored';
         unmountUi();
-        setHostAttributes(siteId, false, false, currentSettings);
+        applyHostAttributes(false, false, currentSettings);
         return;
       }
       destroyAll();

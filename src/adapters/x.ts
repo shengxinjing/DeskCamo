@@ -5,7 +5,10 @@ import type {
   UnifiedPost,
 } from '../types';
 import {
+  areCommentsEqual,
+  arePostsEqual,
   createThrottledRunner,
+  isDeskCamoOnlyMutation,
   mountHostStyle,
   parseMetricCount,
   slugifyTabLabel,
@@ -31,14 +34,27 @@ html[data-deskcamo-site="x"][data-deskcamo-active="true"] video {
 }
 `;
 
+const X_HOME_URL = 'https://x.com/home';
+const X_HISTORY_URL = 'https://x.com/i/history';
+const HISTORY_TAB: SiteTab = { key: 'history', label: '收藏夹', kind: 'list' };
+
 const DEFAULT_X_TABS: SiteTab[] = [
   { key: 'for-you', label: 'For you', kind: 'feed' },
   { key: 'following', label: 'Following', kind: 'feed' },
+  HISTORY_TAB,
 ];
 
-const SCAN_THROTTLE_MS = 120;
+function isHistoryPath(pathname: string): boolean {
+  return pathname === '/i/history' || pathname.startsWith('/i/history/');
+}
+
+const SCAN_THROTTLE_MS = 240;
 const LOAD_MORE_COOLDOWN_MS = 450;
 const TAB_SWITCH_GUARD_MS = 2500;
+const MAX_POSTS_PER_TAB = 500;
+const MAX_TOTAL_POSTS = 1000;
+const MAX_COMMENTS_PER_POST = 60;
+const HEAD_KEEP_COUNT = 32;
 
 function isInsideQuoteContainer(link: HTMLElement, article: HTMLElement): boolean {
   let cur: HTMLElement | null = link.parentElement;
@@ -54,12 +70,598 @@ function isInsideQuoteContainer(link: HTMLElement, article: HTMLElement): boolea
   return false;
 }
 
+function findShowMoreButton(article: HTMLElement): HTMLElement | null {
+  const candidates = Array.from(
+    article.querySelectorAll<HTMLElement>(
+      '[data-testid="tweet-text-show-more-link"]',
+    ),
+  );
+  return candidates.find((el) => !isInsideQuoteContainer(el, article)) ?? null;
+}
+
+function isInsideQuotedTweetContainer(
+  el: HTMLElement,
+  article: HTMLElement,
+): boolean {
+  let cur: HTMLElement | null = el.parentElement;
+  while (cur && cur !== article) {
+    if (cur.getAttribute('data-testid') === 'quoteTweet') {
+      return true;
+    }
+    if (
+      cur.getAttribute('role') === 'link' &&
+      cur.querySelector('[data-testid="User-Name"], [data-testid="tweetText"]') !==
+        null
+    ) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+const ARTICLE_VIEW_SELECTOR =
+  '[data-testid$="ArticleReadView"], [data-testid$="ArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="articleRichContent"], [data-testid$="ArticleReader"], [data-article-part="body"], [data-article-body-html], .x-article-body';
+
+const ARTICLE_TITLE_SELECTOR =
+  '[data-testid$="-article-title"], [data-testid$="ArticleTitle"], [data-article-part="title"]';
+
+const STRUCTURED_BLOCK_SELECTOR =
+  '[data-block="true"], .public-DraftStyleDefault-block, .longform-unstyled, [data-testid="markdown-code-block"], h1, h2, h3, h4, p, li, blockquote, pre';
+
+const TEXT_BLOCK_FALLBACK_SELECTOR =
+  'h1, h2, h3, h4, p, div[dir="auto"], div[dir="ltr"], div[dir="rtl"]';
+
+const SKIP_TEXT_ANCESTOR_SELECTOR =
+  '[data-testid="User-Name"], [data-testid="socialContext"], [data-testid="tweet-text-show-more-link"], [data-testid="tweetPhoto"], [contenteditable="true"], [role="textbox"], [role="group"], a[href*="/analytics"], a[href$="/likes"], a[href$="/retweets"], a[href$="/quotes"], button, svg, style, script, nav';
+
+const NOISE_TEXT_RE =
+  /^(?:(?:𝕏|X)\s*)?Article$|^(?:文章|长文|\d+\s*min\s*read|·|•|\.{2,}|…|Show more|显示更多|Read more|阅读全文|Translate post|翻译帖子|Ad|Promoted|推广)$/i;
+
+const BARE_DOMAIN_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const PURE_METRIC_RE = /^\d+(?:[.,]\d+)?\s*(?:[KkMmBb]|万|亿)?$/;
+const PURE_REL_TIME_RE = /^\d+\s*[smhd]$/i;
+
+function normalizeInlineText(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function isNoiseText(text: string): boolean {
+  const trimmed = text.trim();
+  return !trimmed || NOISE_TEXT_RE.test(trimmed);
+}
+
+function isExcludedByRoots(
+  el: Element,
+  excludeRoots: readonly HTMLElement[],
+): boolean {
+  for (const root of excludeRoots) {
+    if (el === root || root.contains(el)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractTextWithLineBreaks(
+  root: HTMLElement,
+  excludeRoots: readonly HTMLElement[] = [],
+  skipArticleTitle = false,
+): string[] {
+  let buffer = '';
+
+  const walk = (node: Node): void => {
+    if (node.nodeType === 3) {
+      buffer += node.textContent ?? '';
+      return;
+    }
+    if (node.nodeType !== 1) {
+      return;
+    }
+    const el = node as HTMLElement;
+    const tag = el.tagName;
+    if (tag === 'BR') {
+      buffer += '\n';
+      return;
+    }
+    if (tag === 'IMG') {
+      const src = el.getAttribute('src') ?? '';
+      if (src.includes('/emoji/')) {
+        const alt = el.getAttribute('alt') ?? '';
+        if (alt) {
+          buffer += alt;
+        }
+      }
+      return;
+    }
+    if (
+      tag === 'BUTTON' ||
+      tag === 'SVG' ||
+      tag === 'STYLE' ||
+      tag === 'SCRIPT' ||
+      tag === 'NAV' ||
+      tag === 'TIME' ||
+      el.getAttribute('contenteditable') === 'true' ||
+      el.getAttribute('role') === 'textbox' ||
+      isExcludedByRoots(el, excludeRoots)
+    ) {
+      return;
+    }
+    if (tag === 'A') {
+      const href = el.getAttribute('href') ?? '';
+      if (/\/(?:analytics|likes|retweets|quotes)(?:[/?#]|$)/.test(href)) {
+        return;
+      }
+    }
+    const testId = el.getAttribute('data-testid') ?? '';
+    if (
+      testId === 'User-Name' ||
+      testId === 'socialContext' ||
+      testId === 'article-cover-image' ||
+      testId === 'tweetPhoto' ||
+      testId === 'tweet-text-show-more-link' ||
+      (skipArticleTitle &&
+        (testId.endsWith('-article-title') ||
+          testId.endsWith('ArticleTitle') ||
+          el.getAttribute('data-article-part') === 'title'))
+    ) {
+      return;
+    }
+    if (el.getAttribute('role') === 'group') {
+      return;
+    }
+    const isBlock =
+      tag === 'DIV' ||
+      tag === 'P' ||
+      tag === 'LI' ||
+      tag === 'H1' ||
+      tag === 'H2' ||
+      tag === 'H3' ||
+      tag === 'H4' ||
+      tag === 'BLOCKQUOTE' ||
+      tag === 'PRE';
+    if (isBlock && buffer.length > 0 && !buffer.endsWith('\n')) {
+      buffer += '\n';
+    }
+    for (const child of Array.from(el.childNodes)) {
+      walk(child);
+    }
+    if (isBlock && buffer.length > 0 && !buffer.endsWith('\n')) {
+      buffer += '\n';
+    }
+  };
+
+  walk(root);
+
+  return buffer
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => !isNoiseText(line));
+}
+
+function dedupeSequentialLines(lines: readonly string[]): string[] {
+  const result: string[] = [];
+  for (const line of lines) {
+    if (!line || isNoiseText(line)) {
+      continue;
+    }
+    if (result[result.length - 1] !== line) {
+      result.push(line);
+    }
+  }
+  return result;
+}
+
+function extractBlockTextLines(
+  container: HTMLElement,
+  options: {
+    excludeRoots?: readonly HTMLElement[];
+    skipArticleTitle?: boolean;
+    structuredFirst?: boolean;
+  } = {},
+): string[] {
+  const excludeRoots = options.excludeRoots ?? [];
+  const skipArticleTitle = options.skipArticleTitle ?? false;
+  const structuredFirst = options.structuredFirst ?? true;
+
+  const isSkipped = (el: HTMLElement): boolean => {
+    if (isExcludedByRoots(el, excludeRoots)) {
+      return true;
+    }
+    if (el.closest(SKIP_TEXT_ANCESTOR_SELECTOR) !== null) {
+      return true;
+    }
+    if (el.closest('[data-testid="article-cover-image"]') !== null) {
+      return true;
+    }
+    if (skipArticleTitle && el.closest(ARTICLE_TITLE_SELECTOR) !== null) {
+      return true;
+    }
+    return false;
+  };
+
+  if (structuredFirst) {
+    const rawStructured = Array.from(
+      container.querySelectorAll<HTMLElement>(STRUCTURED_BLOCK_SELECTOR),
+    ).filter((el) => !isSkipped(el));
+
+    if (rawStructured.length > 0) {
+      const codeRoots = rawStructured.filter(
+        (el) =>
+          el.tagName === 'PRE' ||
+          el.getAttribute('data-testid') === 'markdown-code-block',
+      );
+      const filtered = rawStructured.filter((el) => {
+        for (const codeRoot of codeRoots) {
+          if (codeRoot !== el && codeRoot.contains(el)) {
+            return false;
+          }
+        }
+        return true;
+      });
+      const leafBlocks = filtered.filter((el) => {
+        if (
+          el.tagName === 'PRE' ||
+          el.getAttribute('data-testid') === 'markdown-code-block'
+        ) {
+          return true;
+        }
+        return !filtered.some((other) => other !== el && el.contains(other));
+      });
+
+      const lines: string[] = [];
+      for (const block of leafBlocks) {
+        if (
+          block.tagName === 'PRE' ||
+          block.getAttribute('data-testid') === 'markdown-code-block'
+        ) {
+          const codeText = (block.textContent ?? '').trim();
+          if (codeText && !isNoiseText(codeText)) {
+            lines.push(codeText);
+          }
+          continue;
+        }
+
+        const blockLines = extractTextWithLineBreaks(
+          block,
+          excludeRoots,
+          skipArticleTitle,
+        );
+        const text = blockLines.join(' ').trim();
+        if (!text || isNoiseText(text)) {
+          continue;
+        }
+
+        const closestLi = block.closest('li');
+        const insideLi = closestLi !== null && container.contains(closestLi);
+        const closestQuote = block.closest('blockquote');
+        const insideQuote =
+          closestQuote !== null && container.contains(closestQuote);
+
+        let formatted = text;
+        if (insideLi && !/^(?:[-•*]|\d+[.)])\s/.test(formatted)) {
+          formatted = `- ${formatted}`;
+        } else if (insideQuote && !formatted.startsWith('>')) {
+          formatted = `> ${formatted}`;
+        }
+        lines.push(formatted);
+      }
+
+      const deduped = dedupeSequentialLines(lines);
+      if (deduped.length > 0) {
+        return deduped;
+      }
+    }
+  }
+
+  const dirBlocks = Array.from(
+    container.querySelectorAll<HTMLElement>(TEXT_BLOCK_FALLBACK_SELECTOR),
+  ).filter((el) => !isSkipped(el));
+
+  if (dirBlocks.length > 0) {
+    const leafDirBlocks = dirBlocks.filter(
+      (el) => !dirBlocks.some((other) => other !== el && el.contains(other)),
+    );
+    const lines: string[] = [];
+    for (const block of leafDirBlocks) {
+      lines.push(
+        ...extractTextWithLineBreaks(block, excludeRoots, skipArticleTitle),
+      );
+    }
+    const deduped = dedupeSequentialLines(lines);
+    if (deduped.length > 0) {
+      return deduped;
+    }
+  }
+
+  return dedupeSequentialLines(
+    extractTextWithLineBreaks(container, excludeRoots, skipArticleTitle),
+  );
+}
+
+interface ExtractedArticleText {
+  title?: string;
+  body: string;
+}
+
+function isInsideComposerOrOtherArticle(
+  el: Element,
+  focalStatusId?: string | null,
+): boolean {
+  if (el.closest('[contenteditable="true"], [role="textbox"]') !== null) {
+    return true;
+  }
+  if (!focalStatusId) {
+    return false;
+  }
+  const enclosingArticle = el.closest<HTMLElement>(
+    'article[data-testid="tweet"]',
+  );
+  if (!enclosingArticle) {
+    return false;
+  }
+  const statusId = extractStatusInfo(enclosingArticle)?.id;
+  return Boolean(statusId && statusId !== focalStatusId);
+}
+
+function extractFullXArticle(
+  root: ParentNode,
+  focalStatusId?: string | null,
+): ExtractedArticleText | null {
+  const titleCandidates = Array.from(
+    root.querySelectorAll<HTMLElement>(
+      `${ARTICLE_TITLE_SELECTOR}, [data-testid$="ArticleReadView"] h1, [data-testid$="ArticleReader"] h1`,
+    ),
+  );
+  const titleEl =
+    titleCandidates.find(
+      (el) => !isInsideComposerOrOtherArticle(el, focalStatusId),
+    ) ?? null;
+
+  const bodyChunks = Array.from(
+    root.querySelectorAll<HTMLElement>('[data-article-body-html]'),
+  ).filter((el) => !isInsideComposerOrOtherArticle(el, focalStatusId));
+
+  let bodyRoot: HTMLElement | null = null;
+  if (bodyChunks.length === 0) {
+    const bodyCandidates = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        '[data-testid="longformRichTextComponent"], [data-testid$="ArticleRichTextView"], [data-testid="articleRichContent"], .x-article-body, [data-article-part="body"], [data-testid$="ArticleReadView"], [data-testid$="ArticleReader"], [data-contents="true"]',
+      ),
+    );
+    bodyRoot =
+      bodyCandidates.find(
+        (el) => !isInsideComposerOrOtherArticle(el, focalStatusId),
+      ) ?? null;
+  }
+
+  if (!titleEl && bodyChunks.length === 0 && !bodyRoot) {
+    return null;
+  }
+
+  const rawTitle = normalizeInlineText(titleEl?.textContent);
+  let title = rawTitle && !isNoiseText(rawTitle) ? rawTitle : undefined;
+
+  const containers = bodyChunks.length > 0 ? bodyChunks : bodyRoot ? [bodyRoot] : [];
+  const paragraphs: string[] = [];
+  for (const container of containers) {
+    paragraphs.push(
+      ...extractBlockTextLines(container, {
+        skipArticleTitle: true,
+        structuredFirst: true,
+      }),
+    );
+  }
+
+  const cleanedParagraphs = dedupeSequentialLines(paragraphs);
+  if (
+    title &&
+    cleanedParagraphs.length > 0 &&
+    normalizeInlineText(cleanedParagraphs[0]) === title
+  ) {
+    cleanedParagraphs.shift();
+  } else if (
+    !title &&
+    cleanedParagraphs.length >= 2 &&
+    cleanedParagraphs[0]!.length <= 180
+  ) {
+    title = cleanedParagraphs.shift();
+  }
+
+  if (!title && cleanedParagraphs.length === 0) {
+    return null;
+  }
+
+  return {
+    ...(title ? { title } : {}),
+    body: cleanedParagraphs.join('\n\n'),
+  };
+}
+
+function extractArticlePreviewCard(
+  article: HTMLElement,
+): (ExtractedArticleText & { isQuoted: boolean }) | null {
+  const tweetTextEls = Array.from(
+    article.querySelectorAll<HTMLElement>('[data-testid="tweetText"]'),
+  );
+
+  // 1. Direct articleCard testid
+  const directCard = article.querySelector<HTMLElement>(
+    '[data-testid="articleCard"]',
+  );
+  if (directCard) {
+    const lines = extractBlockTextLines(directCard, {
+      excludeRoots: tweetTextEls,
+      structuredFirst: false,
+    });
+    if (lines.length > 0) {
+      return {
+        title: lines[0],
+        body: lines.slice(1).join('\n'),
+        isQuoted: isInsideQuotedTweetContainer(directCard, article),
+      };
+    }
+  }
+
+  // 2. Climb from [data-testid="article-cover-image"] to the enclosing card box
+  const coverEls = Array.from(
+    article.querySelectorAll<HTMLElement>('[data-testid="article-cover-image"]'),
+  );
+  for (const coverEl of coverEls) {
+    let cur: HTMLElement | null = coverEl.parentElement;
+    while (cur && cur !== article) {
+      if (
+        cur.querySelector('[data-testid="User-Name"], [role="group"]') !== null
+      ) {
+        break;
+      }
+      const lines = extractBlockTextLines(cur, {
+        excludeRoots: [coverEl, ...tweetTextEls],
+        structuredFirst: false,
+      });
+      if (lines.length > 0) {
+        return {
+          title: lines[0],
+          body: lines.slice(1).join('\n'),
+          isQuoted: isInsideQuotedTweetContainer(cur, article),
+        };
+      }
+      cur = cur.parentElement;
+    }
+  }
+
+  // 3. Coverless X Article link (/article/<id> or /i/articles/<id>)
+  const articleLinks = Array.from(
+    article.querySelectorAll<HTMLAnchorElement>(
+      'a[href*="/article/"], a[href*="/i/articles/"]',
+    ),
+  );
+  for (const link of articleLinks) {
+    let container: HTMLElement = link;
+    const parent = link.parentElement;
+    if (
+      parent &&
+      parent !== article &&
+      parent.querySelector('[data-testid="User-Name"], [role="group"]') === null &&
+      extractBlockTextLines(link, {
+        excludeRoots: tweetTextEls,
+        structuredFirst: false,
+      }).length === 0
+    ) {
+      container = parent;
+    }
+    const lines = extractBlockTextLines(container, {
+      excludeRoots: tweetTextEls,
+      structuredFirst: false,
+    });
+    if (lines.length > 0) {
+      return {
+        title: lines[0],
+        body: lines.slice(1).join('\n'),
+        isQuoted: isInsideQuotedTweetContainer(container, article),
+      };
+    }
+  }
+
+  return null;
+}
+
+function extractLinkCardFallback(
+  article: HTMLElement,
+): ExtractedArticleText | null {
+  const cardWrapper = article.querySelector<HTMLElement>(
+    '[data-testid="card.wrapper"]',
+  );
+  if (cardWrapper && !isInsideQuotedTweetContainer(cardWrapper, article)) {
+    const detailEl = cardWrapper.querySelector<HTMLElement>(
+      '[data-testid="card.layoutLarge.detail"], [data-testid="card.layoutSmall.detail"]',
+    );
+    const lines = detailEl
+      ? extractBlockTextLines(detailEl, { structuredFirst: false })
+      : extractBlockTextLines(cardWrapper, { structuredFirst: false });
+
+    if (lines.length > 0) {
+      if (lines.length >= 2 && BARE_DOMAIN_RE.test(lines[0]!)) {
+        const domain = lines[0]!;
+        const title = lines[1]!;
+        const rest = lines.slice(2);
+        return {
+          title,
+          body:
+            rest.length > 0
+              ? `${rest.join('\n')}\n(${domain})`
+              : `${title} (${domain})`,
+        };
+      }
+      return {
+        title: lines[0],
+        body: lines.slice(1).join('\n') || lines[0]!,
+      };
+    }
+  }
+
+  const pollEl = article.querySelector<HTMLElement>('[data-testid="cardPoll"]');
+  if (pollEl && !isInsideQuotedTweetContainer(pollEl, article)) {
+    const lines = extractBlockTextLines(pollEl, { structuredFirst: false });
+    if (lines.length > 0) {
+      const joined = lines.join(' / ');
+      return {
+        title: `Poll: ${joined.slice(0, 72)}`,
+        body: `Poll: ${joined}`,
+      };
+    }
+  }
+
+  return null;
+}
+
+function extractLastResortCardText(
+  article: HTMLElement,
+  author: { name: string; handle?: string },
+): ExtractedArticleText | null {
+  const lines = extractBlockTextLines(article, {
+    structuredFirst: false,
+  }).filter((line) => {
+    if (
+      line === author.name ||
+      (author.handle && line === author.handle) ||
+      PURE_METRIC_RE.test(line) ||
+      PURE_REL_TIME_RE.test(line)
+    ) {
+      return false;
+    }
+    return line.length >= 2;
+  });
+
+  if (lines.length === 0) {
+    return null;
+  }
+
+  return {
+    title: lines[0],
+    body: lines.slice(1).join('\n') || lines[0]!,
+  };
+}
+
 function extractStatusInfo(
   article: HTMLElement,
 ): { id: string; url: string; linkEl: HTMLAnchorElement | null } | null {
-  const validLinks = Array.from(
+  const statusLinks = Array.from(
     article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'),
   ).filter((link) => /\/status\/\d+/.test(link.getAttribute('href') ?? ''));
+
+  const articleLinks =
+    statusLinks.length === 0
+      ? Array.from(
+          article.querySelectorAll<HTMLAnchorElement>(
+            'a[href*="/article/"], a[href*="/i/articles/"]',
+          ),
+        ).filter((link) =>
+          /\/(?:article|i\/articles)\/\d+/.test(link.getAttribute('href') ?? ''),
+        )
+      : [];
+
+  const validLinks = statusLinks.length > 0 ? statusLinks : articleLinks;
 
   if (validLinks.length === 0) {
     return null;
@@ -82,7 +684,7 @@ function extractStatusInfo(
   }
 
   const href = timeLink.getAttribute('href') ?? '';
-  const idMatch = href.match(/\/status\/(\d+)/);
+  const idMatch = href.match(/\/(?:status|articles?)\/(\d+)/);
   if (!idMatch || !idMatch[1]) {
     return null;
   }
@@ -103,7 +705,7 @@ function extractStatusInfo(
   return { id, url: canonicalUrl, linkEl: timeLink };
 }
 
-function extractAuthor(article: HTMLElement): { name: string; handle?: string } {
+function extractAuthor(article: ParentNode): { name: string; handle?: string } {
   const userNameEl = article.querySelector<HTMLElement>('[data-testid="User-Name"]');
   if (!userNameEl) {
     return { name: 'X User' };
@@ -148,26 +750,144 @@ function extractAuthor(article: HTMLElement): { name: string; handle?: string } 
   };
 }
 
-function extractBody(article: HTMLElement): string {
+function extractPostContent(
+  article: HTMLElement,
+  author: { name: string; handle?: string },
+): { explicitTitle?: string; body: string } {
+  // Ignore embedded tweets nested inside a full X Article rich-text body.
   const textEls = Array.from(
     article.querySelectorAll<HTMLElement>('[data-testid="tweetText"]'),
-  );
-  if (textEls.length === 0) {
-    return '';
+  ).filter((el) => el.closest(ARTICLE_VIEW_SELECTOR) === null);
+
+  let mainTweetText = '';
+  const quoteParts: string[] = [];
+
+  if (textEls.length > 0) {
+    const outerEls = textEls.filter((el) => !isInsideQuoteContainer(el, article));
+    const quotedEls = textEls.filter((el) => isInsideQuoteContainer(el, article));
+
+    if (outerEls.length > 0) {
+      mainTweetText = outerEls
+        .map((el) => el.textContent?.trim() ?? '')
+        .filter(Boolean)
+        .join('\n');
+      for (const el of quotedEls) {
+        const text = el.textContent?.trim() ?? '';
+        if (text) {
+          quoteParts.push(text);
+        }
+      }
+    } else {
+      // Preserve single/quoted tweetText behavior when tweet only contains quoted text.
+      mainTweetText = textEls[0]?.textContent?.trim() ?? '';
+      for (const el of textEls.slice(1)) {
+        const text = el.textContent?.trim() ?? '';
+        if (text) {
+          quoteParts.push(text);
+        }
+      }
+    }
   }
 
-  const mainText = textEls[0]?.textContent?.trim() ?? '';
-  const quoteParts = textEls
-    .slice(1)
-    .map((el) => el.textContent?.trim() ?? '')
-    .filter((text) => text.length > 0);
+  let explicitTitle: string | undefined;
+  let primaryBody = mainTweetText;
+
+  // 1. Full X Article read view inside <article> (e.g. /status/<id> detail page)
+  const fullArticle = extractFullXArticle(article);
+  if (fullArticle) {
+    explicitTitle = fullArticle.title;
+    const bodyPieces = [mainTweetText, fullArticle.body].filter(Boolean);
+    primaryBody = bodyPieces.join('\n\n') || fullArticle.title || '';
+  } else {
+    // 2. X Article timeline preview card
+    const previewCard = extractArticlePreviewCard(article);
+    if (previewCard) {
+      if (previewCard.isQuoted) {
+        if (previewCard.title) {
+          quoteParts.push(previewCard.title);
+        }
+        if (previewCard.body && previewCard.body !== previewCard.title) {
+          quoteParts.push(previewCard.body);
+        }
+      } else {
+        explicitTitle = previewCard.title;
+        if (mainTweetText) {
+          const cardText = previewCard.body || previewCard.title || '';
+          primaryBody =
+            cardText && !mainTweetText.includes(cardText)
+              ? `${mainTweetText}\n\n${cardText}`
+              : mainTweetText;
+        } else {
+          primaryBody = previewCard.body || previewCard.title || '';
+        }
+      }
+    }
+  }
+
+  // 3. Standard link card / poll fallback when no tweetText or article body exists
+  if (!primaryBody && !explicitTitle) {
+    const linkCard = extractLinkCardFallback(article);
+    if (linkCard) {
+      explicitTitle = linkCard.title;
+      primaryBody = linkCard.body || linkCard.title || '';
+    }
+  }
+
+  // 4. Last-resort filtered text fallback for unlabeled cards / future X DOM changes
+  if (!primaryBody && !explicitTitle && quoteParts.length === 0) {
+    const fallbackCard = extractLastResortCardText(article, author);
+    if (fallbackCard) {
+      explicitTitle = fallbackCard.title;
+      primaryBody = fallbackCard.body || fallbackCard.title || '';
+    }
+  }
 
   if (quoteParts.length === 0) {
-    return mainText;
+    return {
+      ...(explicitTitle ? { explicitTitle } : {}),
+      body: primaryBody,
+    };
   }
 
-  const quoteBlock = quoteParts.map((q) => `> Quote: ${q}`).join('\n');
-  return mainText ? `${mainText}\n${quoteBlock}` : quoteBlock;
+  const quoteBlock = quoteParts
+    .flatMap((q) => q.split('\n'))
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((q) => `> Quote: ${q}`)
+    .join('\n');
+
+  return {
+    ...(explicitTitle ? { explicitTitle } : {}),
+    body: primaryBody ? `${primaryBody}\n${quoteBlock}` : quoteBlock,
+  };
+}
+
+function readTransitionContainerText(container: HTMLElement): string {
+  const children = Array.from(container.children).filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  if (children.length <= 1) {
+    return container.textContent ?? '';
+  }
+  // During X's rolling counter animation, incoming and outgoing spans (e.g. "82" and "81")
+  // coexist inside the container. Read only the active/resting child instead of concatenating
+  // them into "8281".
+  const visibleChildren = children.filter(
+    (child) =>
+      child.getAttribute('aria-hidden') !== 'true' &&
+      child.style.opacity !== '0',
+  );
+  const candidates = visibleChildren.length > 0 ? visibleChildren : children;
+  const resting = candidates.find((child) => {
+    const transform = child.style.transform.trim();
+    return (
+      !transform ||
+      /^translate(?:Y|3d)?\(\s*0(?:px|%)?(?:\s*,\s*0(?:px|%)?)*\s*\)/i.test(
+        transform,
+      )
+    );
+  });
+  return (resting ?? candidates[0])?.textContent ?? '';
 }
 
 function readButtonMetric(
@@ -178,25 +898,58 @@ function readButtonMetric(
   if (!el) {
     return undefined;
   }
-  const textVal = parseMetricCount(el.textContent);
-  if (textVal !== undefined) {
-    return textVal;
+
+  // Prefer aria-label first: X updates it atomically with the canonical count,
+  // avoiding mid-animation concatenation (e.g. "8281") inside the rolling counter.
+  const ariaLabel = el.getAttribute('aria-label')?.trim() ?? '';
+  if (ariaLabel) {
+    const ariaVal = parseMetricCount(ariaLabel);
+    if (ariaVal !== undefined) {
+      return ariaVal;
+    }
   }
-  return parseMetricCount(el.getAttribute('aria-label'));
+
+  const transitionContainer = el.querySelector<HTMLElement>(
+    '[data-testid="app-text-transition-container"]',
+  );
+  if (transitionContainer) {
+    // On X, a button with app-text-transition-container and a digit-free
+    // aria-label (e.g. "Like" / "喜欢") means the count is 0 even while an
+    // outgoing "1" span is still animating out.
+    if (ariaLabel) {
+      return 0;
+    }
+    return parseMetricCount(readTransitionContainerText(transitionContainer));
+  }
+
+  return parseMetricCount(el.textContent);
 }
 
 function extractMedia(
-  article: HTMLElement,
+  root: ParentNode,
 ): Array<{ type: 'image' | 'video'; url: string; alt?: string }> | undefined {
   const items: Array<{ type: 'image' | 'video'; url: string; alt?: string }> = [];
   const seenUrls = new Set<string>();
 
-  const imgs = article.querySelectorAll<HTMLImageElement>(
-    '[data-testid="tweetPhoto"] img, [data-testid="card.layoutLarge.media"] img',
+  const imgs = root.querySelectorAll<HTMLImageElement>(
+    '[data-testid="tweetPhoto"] img, [data-testid="article-cover-image"] img, [data-testid="card.layoutLarge.media"] img, [data-testid="card.layoutSmall.media"] img, [data-testid$="ArticleReadView"] img, [data-testid$="ArticleRichTextView"] img, [data-article-part="body"] img, [data-article-body-html] img, img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/card_img/"]',
   );
   for (const img of imgs) {
+    if (
+      img.closest(
+        '[data-testid="User-Name"], [data-testid="Tweet-User-Avatar"]',
+      ) !== null
+    ) {
+      continue;
+    }
     const url = img.getAttribute('src') || img.src || '';
-    if (!url || seenUrls.has(url)) {
+    if (
+      !url ||
+      url.startsWith('data:image/svg+xml') ||
+      url.includes('/emoji/') ||
+      url.includes('profile_images') ||
+      seenUrls.has(url)
+    ) {
       continue;
     }
     seenUrls.add(url);
@@ -208,7 +961,7 @@ function extractMedia(
     });
   }
 
-  const videos = article.querySelectorAll<HTMLVideoElement>(
+  const videos = root.querySelectorAll<HTMLVideoElement>(
     '[data-testid="videoPlayer"] video, video',
   );
   for (const video of videos) {
@@ -229,6 +982,68 @@ function extractMedia(
   }
 
   return items.length > 0 ? items : undefined;
+}
+
+function mergeMediaItems(
+  base: UnifiedPost['media'],
+  extra: UnifiedPost['media'],
+): UnifiedPost['media'] {
+  if (!extra || extra.length === 0) {
+    return base;
+  }
+  if (!base || base.length === 0) {
+    return extra;
+  }
+  const seen = new Set(base.map((item) => item.url));
+  const merged = [...base];
+  for (const item of extra) {
+    if (!seen.has(item.url)) {
+      seen.add(item.url);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function extractArticleContainerMedia(
+  root: ParentNode,
+  focalStatusId: string,
+): UnifiedPost['media'] {
+  const containers = Array.from(
+    root.querySelectorAll<HTMLElement>(
+      `${ARTICLE_VIEW_SELECTOR}, [data-testid="article-cover-image"]`,
+    ),
+  ).filter((el) => !isInsideComposerOrOtherArticle(el, focalStatusId));
+
+  let collected: UnifiedPost['media'];
+  for (const container of containers) {
+    collected = mergeMediaItems(collected, extractMedia(container));
+  }
+  return collected;
+}
+
+function extractStandaloneArticleAuthor(
+  root: ParentNode,
+  pathname: string,
+): { name: string; handle?: string } {
+  const userNameEls = Array.from(
+    root.querySelectorAll<HTMLElement>('[data-testid="User-Name"]'),
+  );
+  const focalUserName =
+    userNameEls.find((el) => el.closest('article[data-testid="tweet"]') === null) ??
+    null;
+  if (focalUserName) {
+    const parent = focalUserName.parentElement ?? focalUserName;
+    const author = extractAuthor(parent);
+    if (author.name !== 'X User' || author.handle) {
+      return author;
+    }
+  }
+  const seg = pathname.split('/').filter(Boolean)[0];
+  if (seg && seg !== 'i' && /^[A-Za-z0-9_]{1,30}$/.test(seg)) {
+    return { name: seg, handle: `@${seg}` };
+  }
+  return { name: 'X Article' };
 }
 
 function normalizeXTab(label: string, index: number): SiteTab {
@@ -257,17 +1072,27 @@ export class XAdapter implements PlatformAdapter {
   private readonly videoGuard = new VideoMuteGuard();
   private readonly scanRunner: ThrottledRunner;
   private postsByTab = new Map<string, Map<string, UnifiedPost>>();
+  private tabTouchOrder: string[] = [];
+  private liveArticles = new Map<string, HTMLElement>();
   private likedState = new Map<string, boolean>();
   private bookmarkedState = new Map<string, boolean>();
+  private expandableState = new Map<string, boolean>();
   private tabElements = new Map<string, HTMLElement>();
   private cachedTabs: SiteTab[] = [...DEFAULT_X_TABS];
   private activeTabKey = 'for-you';
+  private paused = false;
+  private lastEmittedTabKey: string | null = null;
+  private lastEmittedPosts: UnifiedPost[] = [];
   private pendingTabSwitch: {
     targetKey: string;
     fromKey: string;
     previousIds: Set<string>;
     startedAt: number;
     sawEmpty: boolean;
+  } | null = null;
+  private pendingHomeSubTab: {
+    key: 'for-you' | 'following';
+    startedAt: number;
   } | null = null;
 
   private observer: MutationObserver | null = null;
@@ -293,7 +1118,21 @@ export class XAdapter implements PlatformAdapter {
     return this.activeTabKey;
   }
 
+  private getLocationPathname(): string {
+    try {
+      return this.win.location?.pathname ?? '';
+    } catch {
+      return '';
+    }
+  }
+
   getTabs(): SiteTab[] {
+    const currentPath = this.getLocationPathname();
+    const onHistoryPage = isHistoryPath(currentPath);
+    const historyLink = this.doc.querySelector<HTMLAnchorElement>(
+      'a[href="/i/history"], a[href^="https://x.com/i/history"]',
+    );
+
     const tabEls = Array.from(
       this.doc.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]'),
     );
@@ -303,6 +1142,22 @@ export class XAdapter implements PlatformAdapter {
       ),
     );
     if (tabEls.length === 0 && listLinks.length === 0) {
+      if (!this.cachedTabs.some((t) => t.key === HISTORY_TAB.key)) {
+        this.cachedTabs = [...this.cachedTabs, HISTORY_TAB];
+      }
+      if (historyLink) {
+        this.tabElements.set('history', historyLink);
+      }
+      if (onHistoryPage) {
+        this.tabElements.delete('for-you');
+        this.tabElements.delete('following');
+        const guardActive =
+          this.pendingTabSwitch !== null &&
+          Date.now() - this.pendingTabSwitch.startedAt < TAB_SWITCH_GUARD_MS;
+        if (!(guardActive && this.pendingTabSwitch?.fromKey === 'history')) {
+          this.activeTabKey = 'history';
+        }
+      }
       return [...this.cachedTabs];
     }
 
@@ -312,37 +1167,49 @@ export class XAdapter implements PlatformAdapter {
     const seenPathnames = new Set<string>();
     let detectedActive: string | null = null;
 
-    tabEls.forEach((el, idx) => {
-      const label = el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-      if (!label) {
-        return;
+    if (onHistoryPage) {
+      const homeSeeds: SiteTab[] = [
+        { key: 'for-you', label: 'For you', kind: 'feed' },
+        { key: 'following', label: 'Following', kind: 'feed' },
+      ];
+      for (const seed of homeSeeds) {
+        seenKeys.add(seed.key);
+        nextTabs.push(seed);
       }
-      const tab = normalizeXTab(label, idx);
-      let uniqueKey = tab.key;
-      if (seenKeys.has(uniqueKey)) {
-        uniqueKey = `${tab.key}-${idx + 1}`;
-      }
-      seenKeys.add(uniqueKey);
-      const rawHref =
-        el.getAttribute('href') ??
-        el.querySelector<HTMLAnchorElement>('a[href]')?.getAttribute('href') ??
-        '';
-      if (rawHref) {
-        try {
-          seenPathnames.add(new URL(rawHref, 'https://x.com').pathname);
-        } catch {
-          // Ignore malformed href.
+      detectedActive = 'history';
+    } else {
+      tabEls.forEach((el, idx) => {
+        const label = el.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+        if (!label) {
+          return;
         }
-      }
+        const tab = normalizeXTab(label, idx);
+        let uniqueKey = tab.key;
+        if (seenKeys.has(uniqueKey)) {
+          uniqueKey = `${tab.key}-${idx + 1}`;
+        }
+        seenKeys.add(uniqueKey);
+        const rawHref =
+          el.getAttribute('href') ??
+          el.querySelector<HTMLAnchorElement>('a[href]')?.getAttribute('href') ??
+          '';
+        if (rawHref) {
+          try {
+            seenPathnames.add(new URL(rawHref, 'https://x.com').pathname);
+          } catch {
+            // Ignore malformed href.
+          }
+        }
 
-      const finalTab: SiteTab = { ...tab, key: uniqueKey };
-      nextTabs.push(finalTab);
-      nextElements.set(uniqueKey, el);
+        const finalTab: SiteTab = { ...tab, key: uniqueKey };
+        nextTabs.push(finalTab);
+        nextElements.set(uniqueKey, el);
 
-      if (el.getAttribute('aria-selected') === 'true') {
-        detectedActive = uniqueKey;
-      }
-    });
+        if (el.getAttribute('aria-selected') === 'true') {
+          detectedActive = uniqueKey;
+        }
+      });
+    }
 
     for (const el of listLinks) {
       if (el.closest('[role="tablist"]') !== null) {
@@ -395,21 +1262,24 @@ export class XAdapter implements PlatformAdapter {
       nextElements.set(listTab.key, el);
     }
 
+    if (!seenKeys.has(HISTORY_TAB.key)) {
+      seenKeys.add(HISTORY_TAB.key);
+      nextTabs.push(HISTORY_TAB);
+    }
+    if (historyLink) {
+      nextElements.set(HISTORY_TAB.key, historyLink);
+    }
+
     if (nextTabs.length > 0) {
       this.cachedTabs = nextTabs;
       this.tabElements = nextElements;
 
       if (!detectedActive) {
-        try {
-          const pathname = this.win.location.pathname;
-          const listIdMatch = pathname.match(/\/i\/lists\/(\d+)/);
-          if (listIdMatch?.[1] && nextElements.has(`list-${listIdMatch[1]}`)) {
-            detectedActive = `list-${listIdMatch[1]}`;
-          } else if (pathname.endsWith('/lists') && nextElements.has('lists')) {
-            detectedActive = 'lists';
-          }
-        } catch {
-          // Ignore invalid location access.
+        const listIdMatch = currentPath.match(/\/i\/lists\/(\d+)/);
+        if (listIdMatch?.[1] && nextElements.has(`list-${listIdMatch[1]}`)) {
+          detectedActive = `list-${listIdMatch[1]}`;
+        } else if (currentPath.endsWith('/lists') && nextElements.has('lists')) {
+          detectedActive = 'lists';
         }
       }
 
@@ -424,7 +1294,7 @@ export class XAdapter implements PlatformAdapter {
         this.activeTabKey = this.pendingTabSwitch.targetKey;
       } else if (detectedActive) {
         this.activeTabKey = detectedActive;
-      } else if (!nextElements.has(this.activeTabKey) && nextTabs[0]) {
+      } else if (!nextTabs.some((t) => t.key === this.activeTabKey) && nextTabs[0]) {
         this.activeTabKey = nextTabs[0].key;
       }
     }
@@ -458,22 +1328,50 @@ export class XAdapter implements PlatformAdapter {
           previousIds.add(info.id);
         }
       }
-      this.pendingTabSwitch =
-        previousIds.size > 0
-          ? {
-              targetKey: tabKey,
-              fromKey: prevKey,
-              previousIds,
-              startedAt: Date.now(),
-              sawEmpty: false,
-            }
-          : null;
+      this.pendingTabSwitch = {
+        targetKey: tabKey,
+        fromKey: prevKey,
+        previousIds,
+        startedAt: Date.now(),
+        sawEmpty: false,
+      };
     }
 
     this.activeTabKey = tabKey;
 
     if (targetEl && targetEl.isConnected) {
+      this.pendingHomeSubTab = null;
       targetEl.click();
+    } else if (tabKey === 'history') {
+      this.pendingHomeSubTab = null;
+      if (!isHistoryPath(this.getLocationPathname())) {
+        const liveHistoryLink = this.doc.querySelector<HTMLAnchorElement>(
+          'a[href="/i/history"], a[href^="https://x.com/i/history"]',
+        );
+        if (liveHistoryLink && liveHistoryLink.isConnected) {
+          liveHistoryLink.click();
+        } else {
+          try {
+            this.win.location.assign(X_HISTORY_URL);
+          } catch {
+            // Ignore navigation errors in synthetic environments.
+          }
+        }
+      }
+    } else if (tabKey === 'for-you' || tabKey === 'following') {
+      this.pendingHomeSubTab = { key: tabKey, startedAt: Date.now() };
+      const homeLink = this.doc.querySelector<HTMLElement>(
+        'a[data-testid="AppTabBar_Home_Link"], nav a[href="/home"]',
+      );
+      if (homeLink && homeLink.isConnected) {
+        homeLink.click();
+      } else {
+        try {
+          this.win.location.assign(X_HOME_URL);
+        } catch {
+          // Ignore navigation errors in synthetic environments.
+        }
+      }
     }
     try {
       this.win.scrollTo({ top: 0 });
@@ -482,8 +1380,21 @@ export class XAdapter implements PlatformAdapter {
     }
 
     this.notifyTabListeners();
-    this.emitPosts();
+    this.touchTab(tabKey);
+    this.emitPostsIfChanged();
     this.scheduleScan();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) {
+      return;
+    }
+    this.paused = paused;
+    if (paused) {
+      this.scanRunner.cancel();
+    } else {
+      this.scheduleScan();
+    }
   }
 
   start(onUpdate: (posts: UnifiedPost[]) => void): () => void {
@@ -495,7 +1406,10 @@ export class XAdapter implements PlatformAdapter {
     if (typeof MutationObserver !== 'undefined') {
       const root = this.doc.body ?? this.doc.documentElement;
       if (root) {
-        this.observer = new MutationObserver(() => {
+        this.observer = new MutationObserver((records) => {
+          if (this.paused || isDeskCamoOnlyMutation(records)) {
+            return;
+          }
           this.scheduleScan();
         });
         this.observer.observe(root, {
@@ -512,7 +1426,11 @@ export class XAdapter implements PlatformAdapter {
         this.observer = null;
       }
       this.videoGuard.restoreAll();
+      this.liveArticles.clear();
       this.onUpdateCb = null;
+      this.lastEmittedTabKey = null;
+      this.lastEmittedPosts = [];
+      this.paused = false;
       unmountHostStyle(this.doc, X_HOST_STYLE_ID);
     };
   }
@@ -542,6 +1460,24 @@ export class XAdapter implements PlatformAdapter {
     return this.bookmarkedState.get(postId) ?? false;
   }
 
+  canExpandPost(postId: string): boolean {
+    return this.expandableState.get(postId) ?? false;
+  }
+
+  expandPost(postId: string): boolean {
+    const article = this.findLiveArticle(postId);
+    if (!article) {
+      return false;
+    }
+    const btn = findShowMoreButton(article);
+    if (!btn) {
+      return false;
+    }
+    btn.click();
+    this.scheduleScan();
+    return true;
+  }
+
   triggerAction(postId: string, action: 'like' | 'bookmark' | 'open'): void {
     const article = this.findLiveArticle(postId);
     const post = this.getOrCreateTabMap(this.activeTabKey).get(postId);
@@ -551,9 +1487,39 @@ export class XAdapter implements PlatformAdapter {
         '[data-testid="like"], [data-testid="unlike"]',
       );
       if (btn) {
-        btn.click();
         const wasLiked = btn.getAttribute('data-testid') === 'unlike';
-        this.likedState.set(postId, !wasLiked);
+        const nextLiked = !wasLiked;
+        btn.click();
+        this.likedState.set(postId, nextLiked);
+        if (post) {
+          const domLikes = article
+            ? readButtonMetric(
+                article,
+                '[data-testid="like"], [data-testid="unlike"]',
+              )
+            : undefined;
+          const fallbackLikes =
+            post.metrics.likes !== undefined
+              ? Math.max(0, post.metrics.likes + (nextLiked ? 1 : -1))
+              : nextLiked
+                ? 1
+                : 0;
+          const nextLikes =
+            domLikes !== undefined && domLikes !== post.metrics.likes
+              ? domLikes
+              : fallbackLikes;
+          if (post.liked !== nextLiked || post.metrics.likes !== nextLikes) {
+            this.getOrCreateTabMap(this.activeTabKey).set(postId, {
+              ...post,
+              liked: nextLiked,
+              metrics: {
+                ...post.metrics,
+                likes: nextLikes,
+              },
+            });
+            this.emitPostsIfChanged();
+          }
+        }
         this.scheduleScan();
       }
       return;
@@ -564,10 +1530,18 @@ export class XAdapter implements PlatformAdapter {
         '[data-testid="bookmark"], [data-testid="removeBookmark"]',
       );
       if (btn) {
-        btn.click();
         const wasBookmarked =
           btn.getAttribute('data-testid') === 'removeBookmark';
-        this.bookmarkedState.set(postId, !wasBookmarked);
+        const nextBookmarked = !wasBookmarked;
+        btn.click();
+        this.bookmarkedState.set(postId, nextBookmarked);
+        if (post && post.bookmarked !== nextBookmarked) {
+          this.getOrCreateTabMap(this.activeTabKey).set(postId, {
+            ...post,
+            bookmarked: nextBookmarked,
+          });
+          this.emitPostsIfChanged();
+        }
         this.scheduleScan();
       }
       return;
@@ -603,6 +1577,22 @@ export class XAdapter implements PlatformAdapter {
     const prevTabsJson = JSON.stringify(this.cachedTabs);
     const prevActiveTab = this.activeTabKey;
     this.getTabs();
+    if (this.pendingHomeSubTab) {
+      if (Date.now() - this.pendingHomeSubTab.startedAt >= TAB_SWITCH_GUARD_MS) {
+        this.pendingHomeSubTab = null;
+      } else if (!isHistoryPath(this.getLocationPathname())) {
+        const targetHomeKey = this.pendingHomeSubTab.key;
+        const homeTabEl = this.tabElements.get(targetHomeKey);
+        if (homeTabEl && homeTabEl.isConnected) {
+          this.pendingHomeSubTab = null;
+          if (homeTabEl.getAttribute('aria-selected') !== 'true') {
+            this.switchTab(targetHomeKey);
+            return;
+          }
+          this.activeTabKey = targetHomeKey;
+        }
+      }
+    }
     if (
       JSON.stringify(this.cachedTabs) !== prevTabsJson ||
       this.activeTabKey !== prevActiveTab
@@ -611,32 +1601,35 @@ export class XAdapter implements PlatformAdapter {
     }
 
     const tabKey = this.activeTabKey;
+    this.touchTab(tabKey);
     const articles = Array.from(
       this.doc.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
     );
-    const parsedArticles: UnifiedPost[] = [];
+    const parsedEntries: Array<{ article: HTMLElement; post: UnifiedPost }> = [];
+    this.liveArticles.clear();
     for (const article of articles) {
       const parsed = this.parseArticle(article, tabKey);
       if (parsed) {
-        parsedArticles.push(parsed);
+        this.liveArticles.set(parsed.id, article);
+        parsedEntries.push({ article, post: parsed });
       }
     }
 
     if (this.pendingTabSwitch) {
-      if (parsedArticles.length === 0) {
+      if (parsedEntries.length === 0) {
         this.pendingTabSwitch.sawEmpty = true;
-        this.emitPosts();
+        this.emitPostsIfChanged();
         return;
       }
-      const hasFreshTweet = parsedArticles.some(
-        (p) => !this.pendingTabSwitch!.previousIds.has(p.id),
+      const hasFreshTweet = parsedEntries.some(
+        (entry) => !this.pendingTabSwitch!.previousIds.has(entry.post.id),
       );
       if (
         !hasFreshTweet &&
         !this.pendingTabSwitch.sawEmpty &&
         Date.now() - this.pendingTabSwitch.startedAt < TAB_SWITCH_GUARD_MS
       ) {
-        this.emitPosts();
+        this.emitPostsIfChanged();
         return;
       }
       this.pendingTabSwitch = null;
@@ -644,17 +1637,125 @@ export class XAdapter implements PlatformAdapter {
 
     const tabMap = this.getOrCreateTabMap(tabKey);
     const focalStatusId = this.getDetailFocalStatusId();
+    const primaryRoot = focalStatusId
+      ? (this.doc.querySelector<HTMLElement>(
+          '[data-testid="primaryColumn"], main',
+        ) ?? this.doc.body)
+      : null;
+    const docArticle =
+      focalStatusId && primaryRoot
+        ? extractFullXArticle(primaryRoot, focalStatusId)
+        : null;
+
     let seenFocal = false;
     const focalReplies: UnifiedComment[] = [];
+    const seenInDomIds = new Set<string>();
 
-    for (const parsed of parsedArticles) {
+    // Standalone /article/<id> or /i/articles/<id> view without a focal <article data-testid="tweet">.
+    if (
+      focalStatusId &&
+      docArticle &&
+      !parsedEntries.some((entry) => entry.post.id === focalStatusId)
+    ) {
+      seenFocal = true;
+      seenInDomIds.add(focalStatusId);
+      const existing = tabMap.get(focalStatusId);
+      const pathname = this.getLocationPathname();
+      const author = primaryRoot
+        ? extractStandaloneArticleAuthor(primaryRoot, pathname)
+        : { name: 'X Article' };
+      const media = primaryRoot
+        ? extractArticleContainerMedia(primaryRoot, focalStatusId)
+        : undefined;
+      const standaloneTime = primaryRoot
+        ? (Array.from(primaryRoot.querySelectorAll<HTMLElement>('time')).find(
+            (el) => el.closest('article[data-testid="tweet"]') === null,
+          ) ?? null)
+        : null;
+      const publishedAt =
+        standaloneTime?.getAttribute('datetime') ??
+        standaloneTime?.textContent?.trim() ??
+        existing?.publishedAt ??
+        '';
+      const resolvedBody =
+        docArticle.body ||
+        docArticle.title ||
+        (media ? `[${media.length} media attachment(s)]` : '');
+      const firstLine = resolvedBody.split('\n')[0]?.trim().slice(0, 72);
+      const resolvedTitle =
+        docArticle.title?.slice(0, 180) ||
+        firstLine ||
+        (author.handle ? `${author.name} (${author.handle})` : author.name);
+      const mergedMedia = mergeMediaItems(existing?.media, media);
+
+      const standalonePost: UnifiedPost = {
+        id: focalStatusId,
+        platform: 'x',
+        tabKey,
+        title: resolvedTitle,
+        body: resolvedBody,
+        author:
+          author.name !== 'X Article'
+            ? author
+            : (existing?.author ?? author),
+        publishedAt,
+        metrics: existing?.metrics ?? {},
+        ...(mergedMedia ? { media: mergedMedia } : {}),
+        ...(existing?.comments ? { comments: existing.comments } : {}),
+        url: pathname ? `https://x.com${pathname}` : `https://x.com/i/status/${focalStatusId}`,
+        liked: existing?.liked ?? false,
+        bookmarked: existing?.bookmarked ?? false,
+        canExpand: false,
+        isExpanded: false,
+        canNativeAction: false,
+      };
+      if (!existing || !arePostsEqual(existing, standalonePost)) {
+        tabMap.set(focalStatusId, standalonePost);
+      }
+    }
+
+    for (const { post: parsed } of parsedEntries) {
       if (focalStatusId && parsed.id === focalStatusId) {
         seenFocal = true;
+        seenInDomIds.add(parsed.id);
         const existing = tabMap.get(parsed.id);
-        tabMap.set(parsed.id, {
+        let enriched: UnifiedPost = {
           ...parsed,
           comments: existing?.comments ?? parsed.comments,
-        });
+        };
+        if (docArticle) {
+          const isPlaceholderBody =
+            !enriched.body || /^\[\d+ media attachment\(s\)\]$/.test(enriched.body);
+          const nextTitle =
+            docArticle.title &&
+            (isPlaceholderBody ||
+              enriched.title ===
+                (enriched.author.handle
+                  ? `${enriched.author.name} (${enriched.author.handle})`
+                  : enriched.author.name) ||
+              docArticle.body.length > enriched.body.length)
+              ? docArticle.title.slice(0, 180)
+              : enriched.title;
+          let nextBody = enriched.body;
+          if (docArticle.body && (isPlaceholderBody || docArticle.body.length > enriched.body.length)) {
+            nextBody = docArticle.body;
+          } else if (isPlaceholderBody && docArticle.title) {
+            nextBody = docArticle.title;
+          }
+          const extraMedia = primaryRoot
+            ? extractArticleContainerMedia(primaryRoot, focalStatusId)
+            : undefined;
+          const mergedMedia = mergeMediaItems(enriched.media, extraMedia);
+          enriched = {
+            ...enriched,
+            title: nextTitle,
+            body: nextBody,
+            ...(mergedMedia ? { media: mergedMedia } : {}),
+          };
+        }
+        if (!existing || !arePostsEqual(existing, enriched)) {
+          tabMap.set(parsed.id, enriched);
+        }
         continue;
       }
 
@@ -672,33 +1773,150 @@ export class XAdapter implements PlatformAdapter {
         continue;
       }
 
+      seenInDomIds.add(parsed.id);
       const existing = tabMap.get(parsed.id);
-      tabMap.set(parsed.id, {
+      const nextPost: UnifiedPost = {
         ...parsed,
         comments: existing?.comments ?? parsed.comments,
-      });
+      };
+      if (!existing || !arePostsEqual(existing, nextPost)) {
+        tabMap.set(parsed.id, nextPost);
+      }
+    }
+
+    // Off-screen virtualized posts lose live DOM buttons until re-mounted.
+    for (const [id, existing] of tabMap.entries()) {
+      if (seenInDomIds.has(id)) {
+        continue;
+      }
+      this.expandableState.set(id, false);
+      if (existing.canExpand || existing.canNativeAction) {
+        tabMap.set(id, {
+          ...existing,
+          canExpand: false,
+          canNativeAction: false,
+        });
+      }
     }
 
     if (focalStatusId && focalReplies.length > 0) {
       const focalPost = tabMap.get(focalStatusId);
       if (focalPost) {
         const merged = mergeComments(focalPost.comments ?? [], focalReplies);
-        tabMap.set(focalStatusId, {
-          ...focalPost,
-          comments: merged,
-          metrics: {
-            ...focalPost.metrics,
-            replies: Math.max(focalPost.metrics.replies ?? 0, merged.length),
-          },
-        });
+        const nextRepliesCount = Math.max(
+          focalPost.metrics.replies ?? 0,
+          merged.length,
+        );
+        if (
+          !areCommentsEqual(focalPost.comments, merged) ||
+          focalPost.metrics.replies !== nextRepliesCount
+        ) {
+          tabMap.set(focalStatusId, {
+            ...focalPost,
+            comments: merged,
+            metrics: {
+              ...focalPost.metrics,
+              replies: nextRepliesCount,
+            },
+          });
+        }
       }
     }
 
-    this.emitPosts();
+    this.evictIfNeeded(tabKey);
+    this.emitPostsIfChanged();
   }
 
   private scheduleScan(): void {
+    if (this.paused) {
+      return;
+    }
     this.scanRunner.schedule();
+  }
+
+  private touchTab(tabKey: string): void {
+    const idx = this.tabTouchOrder.indexOf(tabKey);
+    if (idx !== -1) {
+      this.tabTouchOrder.splice(idx, 1);
+    }
+    this.tabTouchOrder.push(tabKey);
+  }
+
+  private evictIfNeeded(activeTabKey: string): void {
+    const evictedIds: string[] = [];
+    const activeMap = this.postsByTab.get(activeTabKey);
+    if (activeMap && activeMap.size > MAX_POSTS_PER_TAB) {
+      let excess = activeMap.size - MAX_POSTS_PER_TAB;
+      let idx = 0;
+      for (const id of Array.from(activeMap.keys())) {
+        if (idx >= HEAD_KEEP_COUNT && excess > 0) {
+          activeMap.delete(id);
+          evictedIds.push(id);
+          excess -= 1;
+        }
+        idx += 1;
+      }
+    }
+
+    let totalPosts = 0;
+    for (const map of this.postsByTab.values()) {
+      totalPosts += map.size;
+    }
+
+    if (totalPosts > MAX_TOTAL_POSTS) {
+      for (const candidateTabKey of [...this.tabTouchOrder]) {
+        if (totalPosts <= MAX_TOTAL_POSTS) {
+          break;
+        }
+        if (candidateTabKey === activeTabKey) {
+          continue;
+        }
+        const candidateMap = this.postsByTab.get(candidateTabKey);
+        if (!candidateMap || candidateMap.size === 0) {
+          this.postsByTab.delete(candidateTabKey);
+          continue;
+        }
+        const excess = totalPosts - MAX_TOTAL_POSTS;
+        if (candidateMap.size <= excess) {
+          for (const id of candidateMap.keys()) {
+            evictedIds.push(id);
+          }
+          totalPosts -= candidateMap.size;
+          this.postsByTab.delete(candidateTabKey);
+          this.tabTouchOrder = this.tabTouchOrder.filter(
+            (key) => key !== candidateTabKey,
+          );
+        } else {
+          let remainingToTrim = excess;
+          for (const id of Array.from(candidateMap.keys())) {
+            if (remainingToTrim <= 0) {
+              break;
+            }
+            candidateMap.delete(id);
+            evictedIds.push(id);
+            remainingToTrim -= 1;
+            totalPosts -= 1;
+          }
+        }
+      }
+    }
+
+    if (evictedIds.length > 0) {
+      for (const id of evictedIds) {
+        let stillPresent = false;
+        for (const map of this.postsByTab.values()) {
+          if (map.has(id)) {
+            stillPresent = true;
+            break;
+          }
+        }
+        if (!stillPresent) {
+          this.likedState.delete(id);
+          this.bookmarkedState.delete(id);
+          this.expandableState.delete(id);
+        }
+      }
+    }
   }
 
   private getOrCreateTabMap(tabKey: string): Map<string, UnifiedPost> {
@@ -710,11 +1928,20 @@ export class XAdapter implements PlatformAdapter {
     return map;
   }
 
-  private emitPosts(): void {
+  private emitPostsIfChanged(): void {
     if (!this.onUpdateCb) {
       return;
     }
     const posts = Array.from(this.getOrCreateTabMap(this.activeTabKey).values());
+    if (
+      this.lastEmittedTabKey === this.activeTabKey &&
+      posts.length === this.lastEmittedPosts.length &&
+      posts.every((post, idx) => post === this.lastEmittedPosts[idx])
+    ) {
+      return;
+    }
+    this.lastEmittedTabKey = this.activeTabKey;
+    this.lastEmittedPosts = posts;
     this.onUpdateCb(posts);
   }
 
@@ -727,7 +1954,9 @@ export class XAdapter implements PlatformAdapter {
 
   private getDetailFocalStatusId(): string | null {
     try {
-      const match = this.win.location.pathname.match(/\/status\/(\d+)/);
+      const match = this.win.location.pathname.match(
+        /\/(?:status|articles?)\/(\d+)/,
+      );
       return match?.[1] ?? null;
     } catch {
       return null;
@@ -735,8 +1964,7 @@ export class XAdapter implements PlatformAdapter {
   }
 
   private findLiveArticle(postId: string): HTMLElement | null {
-    const cached = this.getOrCreateTabMap(this.activeTabKey).get(postId)
-      ?.nativeElement;
+    const cached = this.liveArticles.get(postId);
     if (
       cached &&
       cached.isConnected &&
@@ -749,6 +1977,7 @@ export class XAdapter implements PlatformAdapter {
     );
     for (const article of articles) {
       if (extractStatusInfo(article)?.id === postId) {
+        this.liveArticles.set(postId, article);
         return article;
       }
     }
@@ -765,7 +1994,7 @@ export class XAdapter implements PlatformAdapter {
     }
 
     const author = extractAuthor(article);
-    const body = extractBody(article);
+    const { explicitTitle, body } = extractPostContent(article, author);
     const timeEl =
       statusInfo.linkEl?.querySelector('time') ?? article.querySelector('time');
     const publishedAt =
@@ -782,19 +2011,25 @@ export class XAdapter implements PlatformAdapter {
     const isLiked = article.querySelector('[data-testid="unlike"]') !== null;
     const isBookmarked =
       article.querySelector('[data-testid="removeBookmark"]') !== null;
+    const canExpand = findShowMoreButton(article) !== null;
     this.likedState.set(statusInfo.id, isLiked);
     this.bookmarkedState.set(statusInfo.id, isBookmarked);
+    this.expandableState.set(statusInfo.id, canExpand);
 
     const firstLine = body
       .split('\n')[0]
       ?.trim()
       .slice(0, 72);
+    const resolvedTitle =
+      explicitTitle?.slice(0, 180) ||
+      firstLine ||
+      (author.handle ? `${author.name} (${author.handle})` : author.name);
 
     return {
       id: statusInfo.id,
       platform: 'x',
       tabKey,
-      title: firstLine || (author.handle ? `${author.name} (${author.handle})` : author.name),
+      title: resolvedTitle,
       body: body || (media ? `[${media.length} media attachment(s)]` : ''),
       author,
       publishedAt,
@@ -805,7 +2040,11 @@ export class XAdapter implements PlatformAdapter {
       },
       ...(media ? { media } : {}),
       url: statusInfo.url,
-      nativeElement: article,
+      liked: isLiked,
+      bookmarked: isBookmarked,
+      canExpand,
+      isExpanded: false,
+      canNativeAction: true,
     };
   }
 }
@@ -821,5 +2060,8 @@ function mergeComments(
   for (const item of incoming) {
     map.set(item.id, item);
   }
-  return Array.from(map.values());
+  const values = Array.from(map.values());
+  return values.length > MAX_COMMENTS_PER_POST
+    ? values.slice(-MAX_COMMENTS_PER_POST)
+    : values;
 }

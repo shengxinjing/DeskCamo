@@ -16,7 +16,7 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     displayName: 'zhihu.com',
     shortName: 'zhihu.com',
     hostLabel: '问答流',
-    mode: 'css-skin',
+    mode: 'dom-observer-overlay',
     origins: ['https://www.zhihu.com/*'],
     hosts: ['www.zhihu.com'],
   },

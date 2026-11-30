@@ -1,4 +1,43 @@
-import type { MediaPeekInfo, SkinMode } from '../types';
+import { useMemo, useSyncExternalStore } from 'react';
+import type { MediaPeekInfo, SkinMode, UnifiedPost } from '../types';
+
+export interface MediaPeekStore {
+  get: () => MediaPeekInfo | null;
+  set: (media: MediaPeekInfo | null) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export function createMediaPeekStore(): MediaPeekStore {
+  let current: MediaPeekInfo | null = null;
+  const listeners = new Set<() => void>();
+
+  return {
+    get: () => current,
+    set: (media: MediaPeekInfo | null) => {
+      if (
+        current === media ||
+        (current !== null &&
+          media !== null &&
+          current.url === media.url &&
+          current.type === media.type &&
+          current.alt === media.alt &&
+          current.label === media.label)
+      ) {
+        return;
+      }
+      current = media;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 export interface MediaPeekPreviewProps {
   shiftHeld: boolean;
@@ -29,6 +68,7 @@ export function MediaPeekPreview({
         <img
           src={media.url}
           alt={media.alt ?? 'Media peek'}
+          decoding="async"
           style={{ filter: 'grayscale(85%) contrast(0.92)' }}
           className="block max-h-[140px] w-full object-cover"
         />
@@ -42,5 +82,51 @@ export function MediaPeekPreview({
         {media.label ?? 'Shift held - release to hide'}
       </div>
     </div>
+  );
+}
+
+export interface MediaPeekPreviewHostProps {
+  store: MediaPeekStore;
+  shiftHeld: boolean;
+  revealedMediaPostId: string | null;
+  posts: readonly UnifiedPost[];
+  skin: SkinMode;
+}
+
+export function MediaPeekPreviewHost({
+  store,
+  shiftHeld,
+  revealedMediaPostId,
+  posts,
+  skin,
+}: MediaPeekPreviewHostProps) {
+  const hoveredMedia = useSyncExternalStore(
+    store.subscribe,
+    store.get,
+    store.get,
+  );
+
+  const effectiveMedia = useMemo(() => {
+    if (!hoveredMedia) {
+      return null;
+    }
+    if (
+      revealedMediaPostId &&
+      hoveredMedia.url &&
+      posts
+        .find((p) => p.id === revealedMediaPostId)
+        ?.media?.some((m) => m.url === hoveredMedia.url)
+    ) {
+      return null;
+    }
+    return hoveredMedia;
+  }, [hoveredMedia, posts, revealedMediaPostId]);
+
+  return (
+    <MediaPeekPreview
+      shiftHeld={shiftHeld}
+      media={effectiveMedia}
+      skin={skin}
+    />
   );
 }

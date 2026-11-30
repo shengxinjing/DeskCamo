@@ -41,8 +41,8 @@
   - **真工作态老板键（`Alt+V` 或双击 `Esc`）**：瞬间切回全屏拟真工作台（内置 TypeScript 工具源码或季度指标表格，支持粘贴本地脱敏模板）。
   - **标签页动态伪装**：自动替换网页 `Title` 与 `Favicon` 为中性工作台标题和极简 SVG 图标，持续防御 SPA 路由改写，停用时干净还原。
 - **零接口双模式架构**
-  - **Mode A（`css-skin`，知乎 `zhihu.com`）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，100% 保留原生点赞、评论、展开全文与分类 Tab 交互。
-  - **Mode B（`dom-observer-overlay`，`x.com`）**：不强行压扁原生推文高度（避免破坏 React 虚拟滚动定位），通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM，同步底层滚动加载分页，并将 Tab、点赞与书签点击直接转发给原生节点。
+  - **Mode B（`dom-observer-overlay`，知乎 `zhihu.com` 与 `x.com`）**：通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM 引擎渲染 Dark IDE 与 Cloud Sheet（兼顾虚拟滚动定位稳定性与复杂站点的样式零冲突），同步底层滚动加载分页，并将 Tab、点赞、收藏、展开/收起与评论点击直接转发给原生节点。
+  - **Mode A（`css-skin`，规划中的轻量静态站点：V2EX / Hacker News / Reddit / LINUX DO）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，保留轻量静态页面原生交互。
 - **100% 免费开源**
   - 无账号、无付费墙、无弹窗打扰，仅在底部状态栏保留极克制的开源关注入口。
 
@@ -83,7 +83,7 @@ pnpm build
 
 | 站点 | 适配模式 | 原生分类 Tab | 当前状态 |
 |---|---|---|---|
-| 知乎（`zhihu.com`） | Mode A（`css-skin`） | 推荐 / 关注 / 热榜 | Day-1 MVP 已完成 |
+| 知乎（`zhihu.com`） | Mode B（`dom-observer-overlay`） | 推荐 / 关注 / 热榜 | Day-1 MVP 已完成 |
 | `x.com` | Mode B（`dom-observer-overlay`） | For You / Following / Lists | Day-1 MVP 已完成 |
 | V2EX / Hacker News / Reddit / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
 
@@ -96,7 +96,7 @@ pnpm build
 | `Alt + 1..9` | 在 Dark IDE 皮肤中切换顶部标签页 |
 | `1..9` | 在 Cloud Sheet 皮肤或 Mode A 下切换站点分类 Tab |
 | `j / k` 或 `↓ / ↑` | 上下移动当前选中的行 / 卡片 |
-| `Space` | 展开/收起右侧详情抽屉（Mode B 表格）或展开知乎原文（Mode A） |
+| `Space` | 展开/收起右侧详情抽屉（Mode B 表格）或展开/收起帖子原文（IDE / Mode A） |
 
 ## 权限与隐私说明
 
@@ -149,6 +149,17 @@ DeskCamo/
 ```bash
 pnpm typecheck && pnpm test && pnpm build
 ```
+
+## 关于作者 · 关注主页
+
+作者：**花果山大圣（Dasheng / `@shengxinjing`）**
+
+- B 站：[花果山大圣](https://space.bilibili.com/26995758)
+- 小红书：[花果山大圣](https://www.xiaohongshu.com/user/profile/5c7f6b130000000016008ed7)
+- GitHub：[@shengxinjing](https://github.com/shengxinjing)
+- X：[@shengxj1](https://x.com/shengxj1)
+- YouTube：[@shengxj](https://www.youtube.com/@shengxj)
+- 抖音：搜索抖音号 `itdasheng`（花果山大圣）
 
 ## 免责声明与开源协议
 

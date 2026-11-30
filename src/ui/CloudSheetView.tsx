@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
 import type {
   DeskCamoSettings,
@@ -8,7 +8,13 @@ import type {
   SiteTab,
   UnifiedPost,
 } from '../types';
+import {
+  getCachedSheetRowText,
+  hasDistinctTitle,
+  isSafeExternalUrl,
+} from './sheetFormat';
 import { useInfiniteLoadMore } from './useInfiniteLoadMore';
+import { useVirtualList } from './useVirtualList';
 
 export type SortMode = 'default' | 'likes' | 'replies';
 
@@ -19,18 +25,23 @@ export interface CloudSheetViewProps {
   activeTabKey: string;
   posts: UnifiedPost[];
   selectedPostId: string | null;
+  revealedMediaPostId: string | null;
   drawerOpen: boolean;
   searchQuery: string;
   minLikes: number;
   sortMode: SortMode;
   onlyBookmarks: boolean;
+  autoLoadPaused?: boolean;
   onSelectPost: (postId: string) => void;
+  onOpenDrawer: () => void;
   onToggleDrawer: () => void;
+  onTogglePostMediaReveal: (postId: string) => void;
   onSwitchTab: (tabKey: string) => void;
   onSearchChange: (q: string) => void;
   onMinLikesChange: (minLikes: number) => void;
   onSortModeChange: (sortMode: SortMode) => void;
   onChangeDensity: (density: SheetDensity) => void;
+  onToggleWrap: () => void;
   onToggleMediaMode: () => void;
   onToggleOnlyBookmarks: () => void;
   onSwitchToIde: () => void;
@@ -55,6 +66,238 @@ function formatCompactMetric(n?: number): string {
   return String(n);
 }
 
+function hasActiveSelection(target: EventTarget | null): boolean {
+  const root = target instanceof Node ? target.getRootNode() : null;
+  const shadowSel =
+    root && 'getSelection' in root
+      ? (root as unknown as { getSelection?: () => Selection | null }).getSelection?.()
+      : null;
+  if (shadowSel?.toString()) {
+    return true;
+  }
+  return Boolean(window.getSelection()?.toString());
+}
+
+interface SheetRowProps {
+  post: UnifiedPost;
+  rowIndex: number;
+  isSelected: boolean;
+  isSaved: boolean;
+  isRead: boolean;
+  sheetDensity: SheetDensity;
+  sheetWrap: boolean;
+  measureElement: (key: string, el: HTMLElement | null) => void;
+  onSelectFromRow: (postId: string) => void;
+  onOpenDrawer: () => void;
+  onToggleLocalBookmark: (post: UnifiedPost) => void;
+  onToggleReadPost: (postId: string) => void;
+  onHoverMedia: (media: MediaPeekInfo | null) => void;
+}
+
+const SheetRow = memo(function SheetRow({
+  post,
+  rowIndex,
+  isSelected,
+  isSaved,
+  isRead,
+  sheetDensity,
+  sheetWrap,
+  measureElement,
+  onSelectFromRow,
+  onOpenDrawer,
+  onToggleLocalBookmark,
+  onToggleReadPost,
+  onHoverMedia,
+}: SheetRowProps) {
+  const rowRef = useCallback(
+    (el: HTMLElement | null) => {
+      measureElement(post.id, el);
+    },
+    [measureElement, post.id],
+  );
+
+  const authorText = post.author.handle
+    ? `${post.author.name} (${post.author.handle})`
+    : post.author.name;
+  const rowText = getCachedSheetRowText(post);
+
+  const fixedHeightClass = !sheetWrap
+    ? sheetDensity === 'compact'
+      ? 'h-[32px]'
+      : 'h-[44px]'
+    : '';
+  const rowPadClass = sheetWrap
+    ? sheetDensity === 'compact'
+      ? 'py-[5px]'
+      : 'py-[9px]'
+    : 'flex items-center';
+
+  return (
+    <div
+      ref={rowRef}
+      onClick={(e) => {
+        if (hasActiveSelection(e.target)) {
+          return;
+        }
+        onSelectFromRow(post.id);
+        onOpenDrawer();
+      }}
+      className={`grid cursor-pointer grid-cols-[44px_110px_140px_1fr_115px_86px] ${
+        sheetWrap ? 'items-stretch' : 'items-center overflow-hidden'
+      } ${fixedHeightClass} border-b border-[#e2e8f0] text-[12px] transition-colors ${
+        isSelected
+          ? 'bg-[#f0fdf4] ring-1 ring-inset ring-[#16a34a]'
+          : rowIndex % 2 === 1
+            ? 'bg-[#f8fafc] hover:bg-[#f1f5f9]'
+            : 'bg-[#ffffff] hover:bg-[#f1f5f9]'
+      }`}
+    >
+      <div
+        className={`border-r border-[#e2e8f0] px-[6px] text-center font-mono text-[11px] text-[#64748b] ${
+          sheetWrap ? rowPadClass : 'flex h-full items-center justify-center'
+        }`}
+      >
+        {rowIndex + 1}
+      </div>
+      <div
+        className={`border-r border-[#e2e8f0] px-[8px] ${
+          sheetWrap ? rowPadClass : 'flex h-full items-center overflow-hidden'
+        }`}
+      >
+        <span className="inline-block max-w-full truncate rounded-full bg-[#e0f2fe] px-[7px] py-[1px] text-[10.5px] font-medium text-[#0369a1]">
+          {post.tabKey}
+        </span>
+      </div>
+      <div
+        className={`truncate border-r border-[#e2e8f0] px-[8px] text-[#334155] ${
+          sheetWrap ? rowPadClass : 'flex h-full items-center'
+        }`}
+        title={authorText}
+      >
+        <span className="truncate">{authorText}</span>
+      </div>
+      <div
+        className={`min-w-0 border-r border-[#e2e8f0] px-[8px] ${
+          sheetWrap
+            ? rowPadClass
+            : 'flex h-full items-center gap-[6px] overflow-hidden'
+        }`}
+      >
+        {sheetWrap ? (
+          <div className="min-w-0">
+            {rowText.distinctTitle ? (
+              <div className="mb-[2px] whitespace-pre-wrap break-words font-semibold leading-[1.45] text-[#0f172a]">
+                {rowText.distinctTitle}
+              </div>
+            ) : null}
+            <div
+              className={`whitespace-pre-wrap break-words leading-[1.6] ${
+                isRead && !isSelected ? 'text-[#64748b]' : 'text-[#0f172a]'
+              }`}
+            >
+              {rowText.body}
+            </div>
+
+            {post.media && post.media.length > 0 ? (
+              <div className="mt-[4px]">
+                <span
+                  onMouseEnter={() => {
+                    const first = post.media?.[0];
+                    if (first) {
+                      onHoverMedia({
+                        url: first.url,
+                        type: first.type,
+                        alt: first.alt,
+                        label: `${post.media?.length ?? 1} attachment(s)`,
+                      });
+                    }
+                  }}
+                  onMouseLeave={() => onHoverMedia(null)}
+                  className="inline-block rounded border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-[5px] py-[1px] font-mono text-[10px] text-[#64748b]"
+                >
+                  [{post.media.length} media]
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <span
+              className={`truncate ${
+                isRead ? 'text-[#64748b]' : 'font-medium text-[#0f172a]'
+              }`}
+            >
+              {rowText.singleLine}
+            </span>
+            {post.media && post.media.length > 0 ? (
+              <span
+                onMouseEnter={() => {
+                  const first = post.media?.[0];
+                  if (first) {
+                    onHoverMedia({
+                      url: first.url,
+                      type: first.type,
+                      alt: first.alt,
+                      label: `${post.media?.length ?? 1} attachment(s)`,
+                    });
+                  }
+                }}
+                onMouseLeave={() => onHoverMedia(null)}
+                className="shrink-0 rounded border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-[5px] py-[1px] font-mono text-[10px] text-[#64748b]"
+              >
+                [{post.media.length} media]
+              </span>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div
+        className={`border-r border-[#e2e8f0] px-[8px] text-right font-mono text-[11px] tabular-nums text-[#475569] ${
+          sheetWrap ? rowPadClass : 'flex h-full items-center justify-end'
+        }`}
+      >
+        {post.metrics.likes === undefined && post.metrics.heat
+          ? post.metrics.heat
+          : `L:${formatCompactMetric(post.metrics.likes)} R:${formatCompactMetric(post.metrics.replies)}`}
+      </div>
+      <div
+        className={`flex justify-center gap-[4px] px-[6px] text-[11px] ${
+          sheetWrap ? `items-start ${rowPadClass}` : 'h-full items-center'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleLocalBookmark(post);
+          }}
+          title="Save locally"
+          className={
+            isSaved ? 'text-[#eab308]' : 'text-[#94a3b8] hover:text-[#475569]'
+          }
+        >
+          {isSaved ? '★' : '☆'}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleReadPost(post.id);
+          }}
+          title="Mark read"
+          className={`rounded px-[4px] py-[1px] text-[10px] ${
+            isRead
+              ? 'bg-[#dcfce7] text-[#15803d]'
+              : 'bg-[#f1f5f9] text-[#64748b]'
+          }`}
+        >
+          {isRead ? 'Read' : 'New'}
+        </button>
+      </div>
+    </div>
+  );
+});
+
 export function CloudSheetView({
   adapter,
   settings,
@@ -62,18 +305,23 @@ export function CloudSheetView({
   activeTabKey,
   posts,
   selectedPostId,
+  revealedMediaPostId,
   drawerOpen,
   searchQuery,
   minLikes,
   sortMode,
   onlyBookmarks,
+  autoLoadPaused = false,
   onSelectPost,
+  onOpenDrawer,
   onToggleDrawer,
+  onTogglePostMediaReveal,
   onSwitchTab,
   onSearchChange,
   onMinLikesChange,
   onSortModeChange,
   onChangeDensity,
+  onToggleWrap,
   onToggleMediaMode,
   onToggleOnlyBookmarks,
   onSwitchToIde,
@@ -87,6 +335,9 @@ export function CloudSheetView({
   const isOverlayMode = adapter.mode === 'dom-observer-overlay';
   const scrollRootRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const mouseSelectedIdRef = useRef<string | null>(null);
+  const prevSelectedPostIdRef = useRef<string | null>(selectedPostId);
+  const [formulaExpanded, setFormulaExpanded] = useState(false);
 
   const selectedIndex = useMemo(() => {
     if (!selectedPostId) {
@@ -96,22 +347,95 @@ export function CloudSheetView({
     return idx >= 0 ? idx : posts.length > 0 ? 0 : -1;
   }, [posts, selectedPostId]);
 
-  const selectedPost = selectedIndex >= 0 ? posts[selectedIndex] ?? null : null;
+  const selectedPost =
+    selectedIndex >= 0 ? (posts[selectedIndex] ?? null) : null;
+  const selectedRowText = useMemo(
+    () => (selectedPost ? getCachedSheetRowText(selectedPost) : null),
+    [selectedPost],
+  );
+  const selectedHasDistinctTitle = useMemo(
+    () =>
+      selectedPost
+        ? hasDistinctTitle(selectedPost.title, selectedPost.body)
+        : false,
+    [selectedPost],
+  );
   const readSet = useMemo(
     () => new Set(settings.readPostIds),
     [settings.readPostIds],
   );
 
+  const fixedRowHeight = !settings.sheetWrap
+    ? settings.sheetDensity === 'compact'
+      ? 32
+      : 44
+    : undefined;
+
+  const getItemKey = useCallback((post: UnifiedPost) => post.id, []);
+
+  const estimateHeight = useCallback(
+    (post: UnifiedPost) => {
+      if (!settings.sheetWrap) {
+        return settings.sheetDensity === 'compact' ? 32 : 44;
+      }
+      const rowText = getCachedSheetRowText(post);
+      const chars =
+        rowText.body.length + (rowText.distinctTitle?.length ?? 0);
+      const approxLines = Math.max(1, Math.ceil(chars / 56));
+      const mediaExtra = post.media && post.media.length > 0 ? 22 : 0;
+      const basePad = settings.sheetDensity === 'compact' ? 14 : 22;
+      return basePad + approxLines * 20 + mediaExtra;
+    },
+    [settings.sheetDensity, settings.sheetWrap],
+  );
+
+  const virtualList = useVirtualList({
+    items: posts,
+    scrollRootRef,
+    getItemKey,
+    estimateHeight,
+    fixedItemHeight: fixedRowHeight,
+    overscan: 6,
+    resetKey: `${activeTabKey}:${settings.sheetWrap ? 'wrap' : 'nowrap'}:${settings.sheetDensity}`,
+  });
+  const { scrollToIndex } = virtualList;
+
+  useEffect(() => {
+    const prevId = prevSelectedPostIdRef.current;
+    prevSelectedPostIdRef.current = selectedPostId;
+    if (!isOverlayMode || !selectedPostId || selectedPostId === prevId) {
+      mouseSelectedIdRef.current = null;
+      return;
+    }
+    if (mouseSelectedIdRef.current === selectedPostId) {
+      mouseSelectedIdRef.current = null;
+      return;
+    }
+    if (selectedIndex >= 0) {
+      scrollToIndex(selectedIndex, 'nearest');
+    }
+  }, [isOverlayMode, scrollToIndex, selectedIndex, selectedPostId]);
+
+  const handleSelectFromRow = useCallback(
+    (postId: string) => {
+      mouseSelectedIdRef.current = postId;
+      onSelectPost(postId);
+    },
+    [onSelectPost],
+  );
+
+  const handleManualLoadMore = useCallback(() => {
+    adapter.loadMore?.();
+  }, [adapter]);
+
   useInfiniteLoadMore({
     enabled: isOverlayMode && Boolean(adapter.loadMore),
+    paused: autoLoadPaused,
     rootRef: scrollRootRef,
     sentinelRef,
-    onLoadMore: () => adapter.loadMore?.(),
+    onLoadMore: handleManualLoadMore,
     itemCount: posts.length,
   });
-
-  const rowPadClass =
-    settings.sheetDensity === 'compact' ? 'py-[5px]' : 'py-[9px]';
 
   return (
     <div
@@ -199,6 +523,17 @@ export function CloudSheetView({
           </button>
           <button
             type="button"
+            onClick={onToggleWrap}
+            className={`h-[26px] rounded border px-[8px] text-[11px] ${
+              settings.sheetWrap
+                ? 'border-[#16a34a] bg-[#f0fdf4] font-medium text-[#15803d]'
+                : 'border-[#cbd5e1] bg-[#ffffff] text-[#334155] hover:bg-[#f1f5f9]'
+            }`}
+          >
+            {settings.sheetWrap ? 'Wrap: On' : 'Wrap: Off'}
+          </button>
+          <button
+            type="button"
             onClick={onToggleMediaMode}
             className="h-[26px] rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] text-[11px] text-[#334155] hover:bg-[#f1f5f9]"
           >
@@ -219,47 +554,102 @@ export function CloudSheetView({
           >
             Alt+V
           </button>
+          <button
+            type="button"
+            onClick={onToggleFollow}
+            title={BRAND_CONFIG.followBarTitleZh}
+            className="h-[26px] rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] text-[11px] font-medium text-[#15803d] hover:bg-[#f0fdf4]"
+          >
+            ★ {BRAND_CONFIG.followButtonLabelZh}
+          </button>
         </div>
       </header>
 
-      {/* Top fx Formula Bar (32px) */}
-      <div className="flex h-[32px] shrink-0 items-center border-b border-[#e2e8f0] bg-[#ffffff] px-[10px] text-[12px] pointer-events-auto">
-        <span className="w-[46px] shrink-0 border-r border-[#e2e8f0] pr-[8px] text-center font-mono text-[11px] font-semibold text-[#475569]">
+      {/* Top fx Formula Bar */}
+      <div
+        className={`flex shrink-0 border-b border-[#e2e8f0] bg-[#ffffff] px-[10px] text-[12px] pointer-events-auto ${
+          formulaExpanded ? 'min-h-[32px] items-start' : 'h-[32px] items-center'
+        }`}
+      >
+        <span
+          className={`w-[46px] shrink-0 border-r border-[#e2e8f0] pr-[8px] text-center font-mono text-[11px] font-semibold text-[#475569] ${
+            formulaExpanded ? 'py-[6px]' : ''
+          }`}
+        >
           D{selectedIndex >= 0 ? selectedIndex + 1 : 1}
         </span>
-        <span className="shrink-0 px-[8px] font-serif italic text-[#64748b]">
+        <span
+          className={`shrink-0 px-[8px] font-serif italic text-[#64748b] ${
+            formulaExpanded ? 'py-[6px]' : ''
+          }`}
+        >
           fx
         </span>
         <div
-          onClick={() => {
-            if (isOverlayMode) {
-              onToggleDrawer();
-            } else if (selectedPost) {
-              adapter.expandPost?.(selectedPost.id);
+          onClick={(e) => {
+            if (hasActiveSelection(e.target)) {
+              return;
             }
+            setFormulaExpanded((prev) => !prev);
           }}
-          className="flex-1 cursor-pointer truncate text-[12px] text-[#1e293b]"
-          title={selectedPost?.body ?? ''}
+          className={`flex-1 cursor-pointer text-[12px] text-[#1e293b] ${
+            formulaExpanded
+              ? 'max-h-[120px] overflow-y-auto whitespace-pre-wrap break-words py-[6px] leading-[1.5] dc-scroll-light'
+              : 'truncate'
+          }`}
+          title={selectedRowText?.body ?? ''}
         >
-          {selectedPost
-            ? `${selectedPost.title ? `[${selectedPost.title}] ` : ''}${selectedPost.body}`
+          {selectedRowText
+            ? formulaExpanded
+              ? selectedRowText.distinctTitle
+                ? selectedRowText.body
+                  ? `${selectedRowText.distinctTitle}\n${selectedRowText.body}`
+                  : selectedRowText.distinctTitle
+                : selectedRowText.body
+              : selectedRowText.singleLine
             : 'Select a row to inspect details (j/k to move, Space to toggle)'}
         </div>
+        <button
+          type="button"
+          aria-label="Toggle formula bar height"
+          onClick={() => setFormulaExpanded((prev) => !prev)}
+          className={`ml-[6px] shrink-0 rounded border border-[#cbd5e1] bg-[#f8fafc] px-[6px] py-[2px] text-[11px] text-[#334155] hover:bg-[#f1f5f9] ${
+            formulaExpanded ? 'mt-[4px]' : ''
+          }`}
+        >
+          {formulaExpanded ? '^' : 'v'}
+        </button>
         {isOverlayMode ? (
           <button
             type="button"
             onClick={onToggleDrawer}
-            className="ml-[8px] shrink-0 rounded border border-[#cbd5e1] bg-[#f8fafc] px-[7px] py-[2px] text-[11px] text-[#334155] hover:bg-[#f1f5f9]"
+            className={`ml-[6px] shrink-0 rounded border border-[#cbd5e1] bg-[#f8fafc] px-[7px] py-[2px] text-[11px] text-[#334155] hover:bg-[#f1f5f9] ${
+              formulaExpanded ? 'mt-[4px]' : ''
+            }`}
           >
             {drawerOpen ? 'Hide Inspector' : 'Inspector (Space)'}
           </button>
+        ) : null}
+        {selectedPost && isSafeExternalUrl(selectedPost.url) ? (
+          <a
+            href={selectedPost.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`ml-[6px] shrink-0 rounded border border-[#16a34a] bg-[#f0fdf4] px-[7px] py-[2px] text-[11px] font-medium text-[#15803d] no-underline hover:bg-[#dcfce7] ${
+              formulaExpanded ? 'mt-[4px]' : ''
+            }`}
+          >
+            Original ↗
+          </a>
         ) : null}
       </div>
 
       {/* Column Headers (28px) */}
       {isOverlayMode ? (
         <div className="grid h-[28px] shrink-0 grid-cols-[44px_110px_140px_1fr_115px_86px] items-center border-b border-[#cbd5e1] bg-[#f1f5f9] text-[11px] font-semibold text-[#475569] pointer-events-auto select-none">
-          <div className="border-r border-[#cbd5e1] px-[6px] text-center">A #</div>
+          <div className="border-r border-[#cbd5e1] px-[6px] text-center">
+            A #
+          </div>
           <div className="border-r border-[#cbd5e1] px-[8px]">B Category</div>
           <div className="border-r border-[#cbd5e1] px-[8px]">C Author</div>
           <div className="border-r border-[#cbd5e1] px-[8px]">
@@ -272,7 +662,9 @@ export function CloudSheetView({
         </div>
       ) : (
         <div className="grid h-[28px] shrink-0 grid-cols-[48px_1fr_196px] items-center border-b border-[#cbd5e1] bg-[#f1f5f9] text-[11px] font-semibold text-[#475569] pointer-events-auto select-none">
-          <div className="border-r border-[#cbd5e1] px-[6px] text-center">A #</div>
+          <div className="border-r border-[#cbd5e1] px-[6px] text-center">
+            A #
+          </div>
           <div className="border-r border-[#cbd5e1] px-[12px]">
             B-D Category · Author · Title / Native Feed
           </div>
@@ -291,7 +683,8 @@ export function CloudSheetView({
             {posts.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-[6px] text-[12px] text-[#64748b]">
                 <div>
-                  No rows extracted yet for {adapter.displayName} / {activeTabKey}.
+                  No rows extracted yet for {adapter.displayName} /{' '}
+                  {activeTabKey}.
                 </div>
                 <div className="text-[11px]">
                   Scroll or switch tabs to capture rendered DOM posts.
@@ -299,121 +692,38 @@ export function CloudSheetView({
               </div>
             ) : (
               <div>
-                {posts.map((post, idx) => {
-                  const isSelected = selectedPost?.id === post.id;
-                  const isSaved = Boolean(settings.localBookmarks[post.id]);
-                  const isRead = readSet.has(post.id);
-                  const authorText = post.author.handle
-                    ? `${post.author.name} (${post.author.handle})`
-                    : post.author.name;
+                {virtualList.topSpacerHeight > 0 ? (
+                  <div
+                    aria-hidden="true"
+                    style={{ height: `${virtualList.topSpacerHeight}px` }}
+                  />
+                ) : null}
 
-                  return (
-                    <div
-                      key={post.id}
-                      onClick={() => {
-                        onSelectPost(post.id);
-                      }}
-                      onDoubleClick={() => {
-                        onSelectPost(post.id);
-                        if (!drawerOpen) {
-                          onToggleDrawer();
-                        }
-                      }}
-                      className={`grid cursor-pointer grid-cols-[44px_110px_140px_1fr_115px_86px] items-center border-b border-[#e2e8f0] text-[12px] transition-colors ${
-                        isSelected
-                          ? 'bg-[#f0fdf4] ring-1 ring-inset ring-[#16a34a]'
-                          : idx % 2 === 1
-                            ? 'bg-[#f8fafc] hover:bg-[#f1f5f9]'
-                            : 'bg-[#ffffff] hover:bg-[#f1f5f9]'
-                      }`}
-                    >
-                      <div
-                        className={`border-r border-[#e2e8f0] px-[6px] text-center font-mono text-[11px] text-[#64748b] ${rowPadClass}`}
-                      >
-                        {idx + 1}
-                      </div>
-                      <div className={`border-r border-[#e2e8f0] px-[8px] ${rowPadClass}`}>
-                        <span className="inline-block max-w-full truncate rounded-full bg-[#e0f2fe] px-[7px] py-[1px] text-[10.5px] font-medium text-[#0369a1]">
-                          {post.tabKey}
-                        </span>
-                      </div>
-                      <div
-                        className={`truncate border-r border-[#e2e8f0] px-[8px] text-[#334155] ${rowPadClass}`}
-                        title={authorText}
-                      >
-                        {authorText}
-                      </div>
-                      <div
-                        className={`flex items-center gap-[6px] min-w-0 border-r border-[#e2e8f0] px-[8px] ${rowPadClass}`}
-                      >
-                        <span
-                          className={`truncate ${
-                            isRead ? 'text-[#64748b]' : 'font-medium text-[#0f172a]'
-                          }`}
-                        >
-                          {post.body || post.title || post.id}
-                        </span>
-                        {post.media && post.media.length > 0 ? (
-                          <span
-                            onMouseEnter={() => {
-                              const first = post.media?.[0];
-                              if (first) {
-                                onHoverMedia({
-                                  url: first.url,
-                                  type: first.type,
-                                  alt: first.alt,
-                                  label: `${post.media?.length ?? 1} attachment(s)`,
-                                });
-                              }
-                            }}
-                            onMouseLeave={() => onHoverMedia(null)}
-                            className="shrink-0 rounded border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-[5px] py-[1px] font-mono text-[10px] text-[#64748b]"
-                          >
-                            [{post.media.length} media]
-                          </span>
-                        ) : null}
-                      </div>
-                      <div
-                        className={`border-r border-[#e2e8f0] px-[8px] text-right font-mono text-[11px] tabular-nums text-[#475569] ${rowPadClass}`}
-                      >
-                        L:{formatCompactMetric(post.metrics.likes)} R:
-                        {formatCompactMetric(post.metrics.replies)}
-                      </div>
-                      <div
-                        className={`flex items-center justify-center gap-[4px] px-[6px] text-[11px] ${rowPadClass}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleLocalBookmark(post);
-                          }}
-                          title="Save locally"
-                          className={
-                            isSaved ? 'text-[#eab308]' : 'text-[#94a3b8] hover:text-[#475569]'
-                          }
-                        >
-                          {isSaved ? '★' : '☆'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleReadPost(post.id);
-                          }}
-                          title="Mark read"
-                          className={`rounded px-[4px] py-[1px] text-[10px] ${
-                            isRead
-                              ? 'bg-[#dcfce7] text-[#15803d]'
-                              : 'bg-[#f1f5f9] text-[#64748b]'
-                          }`}
-                        >
-                          {isRead ? 'Read' : 'New'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                {virtualList.visibleItems.map(({ item: post, index }) => (
+                  <SheetRow
+                    key={post.id}
+                    post={post}
+                    rowIndex={index}
+                    isSelected={selectedPost?.id === post.id}
+                    isSaved={Boolean(settings.localBookmarks[post.id])}
+                    isRead={readSet.has(post.id)}
+                    sheetDensity={settings.sheetDensity}
+                    sheetWrap={settings.sheetWrap}
+                    measureElement={virtualList.measureElement}
+                    onSelectFromRow={handleSelectFromRow}
+                    onOpenDrawer={onOpenDrawer}
+                    onToggleLocalBookmark={onToggleLocalBookmark}
+                    onToggleReadPost={onToggleReadPost}
+                    onHoverMedia={onHoverMedia}
+                  />
+                ))}
+
+                {virtualList.bottomSpacerHeight > 0 ? (
+                  <div
+                    aria-hidden="true"
+                    style={{ height: `${virtualList.bottomSpacerHeight}px` }}
+                  />
+                ) : null}
 
                 <div
                   ref={sentinelRef}
@@ -421,7 +731,7 @@ export function CloudSheetView({
                 >
                   <button
                     type="button"
-                    onClick={() => adapter.loadMore?.()}
+                    onClick={handleManualLoadMore}
                     className="rounded border border-[#cbd5e1] bg-[#f8fafc] px-[12px] py-[5px] text-[11px] text-[#334155] hover:bg-[#f1f5f9]"
                   >
                     Load More Rows
@@ -432,137 +742,256 @@ export function CloudSheetView({
           </div>
 
           {/* Right Detail Drawer */}
-          {drawerOpen && selectedPost ? (
-            <aside className="flex w-[360px] shrink-0 flex-col border-l border-[#cbd5e1] bg-[#f8fafc] pointer-events-auto">
-              <div className="flex items-center justify-between border-b border-[#e2e8f0] px-[12px] py-[8px]">
-                <span className="text-[12px] font-semibold text-[#0f172a]">
-                  Row Inspector ({selectedPost.author.name})
-                </span>
-                <button
-                  type="button"
-                  onClick={onToggleDrawer}
-                  className="rounded px-[6px] py-[2px] text-[11px] text-[#64748b] hover:bg-[#e2e8f0]"
-                >
-                  x
-                </button>
-              </div>
+          {drawerOpen && selectedPost ? (() => {
+            const showInspectorMedia =
+              settings.mediaMode === 'visible' ||
+              revealedMediaPostId === selectedPost.id;
+            const isLiked =
+              selectedPost.liked ??
+              adapter.isPostLiked?.(selectedPost.id) ??
+              false;
+            const isBookmarked =
+              selectedPost.bookmarked ??
+              adapter.isPostBookmarked?.(selectedPost.id) ??
+              false;
+            const canExpand =
+              selectedPost.canExpand ??
+              adapter.canExpandPost?.(selectedPost.id) ??
+              false;
+            const isExpanded =
+              selectedPost.isExpanded ??
+              adapter.isPostExpanded?.(selectedPost.id) ??
+              false;
 
-              <div className="flex-1 overflow-y-auto p-[12px] text-[12.5px] leading-[1.6] dc-scroll-light">
-                <div className="mb-[6px] text-[11px] text-[#64748b]">
-                  {selectedPost.author.name}{' '}
-                  {selectedPost.author.handle ?? ''} · {selectedPost.publishedAt}
-                </div>
-                <div className="whitespace-pre-wrap text-[#0f172a]">
-                  {selectedPost.body}
+            return (
+              <aside className="flex w-[420px] max-w-[44vw] shrink-0 flex-col border-l border-[#cbd5e1] bg-[#f8fafc] pointer-events-auto">
+                <div className="flex items-center justify-between border-b border-[#e2e8f0] px-[12px] py-[8px]">
+                  <span className="text-[12px] font-semibold text-[#0f172a]">
+                    Row Inspector ({selectedPost.author.name})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleDrawer}
+                    className="rounded px-[6px] py-[2px] text-[11px] text-[#64748b] hover:bg-[#e2e8f0]"
+                  >
+                    x
+                  </button>
                 </div>
 
-                {selectedPost.media && selectedPost.media.length > 0 ? (
-                  <div className="mt-[10px]">
-                    {settings.mediaMode === 'collapsed' ? (
-                      <div
-                        onMouseEnter={() => {
-                          const first = selectedPost.media?.[0];
-                          if (first) {
-                            onHoverMedia({
-                              url: first.url,
-                              type: first.type,
-                              alt: first.alt,
-                              label: 'Hold Shift to peek media',
-                            });
-                          }
-                        }}
-                        onMouseLeave={() => onHoverMedia(null)}
-                        className="rounded border border-dashed border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[6px] font-mono text-[11px] text-[#64748b]"
+                <div className="flex-1 overflow-y-auto p-[12px] text-[12.5px] leading-[1.6] dc-scroll-light">
+                  <div className="mb-[6px] text-[11px] text-[#64748b]">
+                    {selectedPost.author.name}{' '}
+                    {selectedPost.author.handle ?? ''} · {selectedPost.publishedAt}
+                  </div>
+                  {selectedHasDistinctTitle && selectedRowText?.distinctTitle ? (
+                    <h3 className="mb-[6px] text-[13px] font-semibold leading-[1.45] text-[#0f172a]">
+                      {selectedRowText.distinctTitle}
+                    </h3>
+                  ) : null}
+                  <div className="whitespace-pre-wrap break-words text-[#0f172a]">
+                    {selectedRowText?.body ?? selectedPost.body}
+                  </div>
+
+                  {selectedPost.media && selectedPost.media.length > 0 ? (
+                    <div className="mt-[10px]">
+                      {showInspectorMedia ? (
+                        <div className="space-y-[8px]">
+                          {settings.mediaMode === 'collapsed' ? (
+                            <div className="flex items-center justify-between rounded border border-[#bbf7d0] bg-[#f0fdf4] px-[8px] py-[4px] text-[11px] text-[#15803d]">
+                              <span>Media shown · Press Shift to hide</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onTogglePostMediaReveal(selectedPost.id)
+                                }
+                                className="rounded border border-[#86efac] bg-[#ffffff] px-[6px] py-[1px] text-[10.5px] font-medium text-[#15803d] hover:bg-[#dcfce7]"
+                              >
+                                Hide
+                              </button>
+                            </div>
+                          ) : null}
+                          {selectedPost.media.map((m, idx) => {
+                            const mediaCard = (
+                              <div className="relative overflow-hidden rounded border border-[#cbd5e1] bg-[#f1f5f9]">
+                                <img
+                                  src={m.url}
+                                  alt={m.alt ?? 'Attachment'}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="block max-h-[280px] w-full object-contain"
+                                />
+                                {m.type === 'video' ? (
+                                  <span className="absolute right-[6px] top-[6px] rounded bg-black/70 px-[5px] py-[1px] text-[9.5px] font-medium text-white">
+                                    VIDEO (MUTED)
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+
+                            if (isSafeExternalUrl(m.url)) {
+                              return (
+                                <a
+                                  key={idx}
+                                  href={m.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="block no-underline"
+                                >
+                                  {mediaCard}
+                                </a>
+                              );
+                            }
+
+                            return <div key={idx}>{mediaCard}</div>;
+                          })}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onHoverMedia(null);
+                            onTogglePostMediaReveal(selectedPost.id);
+                          }}
+                          onMouseEnter={() => {
+                            const first = selectedPost.media?.[0];
+                            if (first) {
+                              onHoverMedia({
+                                url: first.url,
+                                type: first.type,
+                                alt: first.alt,
+                                label: 'Hold Shift to peek media',
+                              });
+                            }
+                          }}
+                          onMouseLeave={() => onHoverMedia(null)}
+                          className="block w-full cursor-pointer rounded border border-dashed border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[6px] text-left font-mono text-[11px] text-[#64748b] transition-colors hover:border-[#16a34a] hover:bg-[#f0fdf4]"
+                        >
+                          // [media: {selectedPost.media.length} item(s) hidden
+                          - press Shift or click to show]
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {/* Native & Local Actions */}
+                  <div className="mt-[12px] flex flex-wrap gap-[6px] border-t border-[#e2e8f0] pt-[10px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTriggerNativeAction(selectedPost.id, 'like')
+                      }
+                      className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
+                    >
+                      {isLiked ? '♥ Liked' : '♡ Like'} (
+                      {selectedPost.metrics.likes ?? 0})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTriggerNativeAction(selectedPost.id, 'bookmark')
+                      }
+                      className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
+                    >
+                      {isBookmarked ? 'Bookmarked' : 'Bookmark'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleLocalBookmark(selectedPost)}
+                      className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
+                    >
+                      {settings.localBookmarks[selectedPost.id]
+                        ? '★ Saved'
+                        : '☆ Save'}
+                    </button>
+                    {canExpand ? (
+                      <button
+                        type="button"
+                        onClick={() => adapter.expandPost?.(selectedPost.id)}
+                        className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
                       >
-                        // [media: {selectedPost.media.length} item(s) - hold
-                        Shift to peek]
+                        Expand Full
+                      </button>
+                    ) : isExpanded ? (
+                      <button
+                        type="button"
+                        onClick={() => adapter.collapsePost?.(selectedPost.id)}
+                        className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
+                      >
+                        Collapse
+                      </button>
+                    ) : null}
+                    {adapter.loadComments ? (
+                      <button
+                        type="button"
+                        onClick={() => adapter.loadComments?.(selectedPost.id)}
+                        className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
+                      >
+                        Load Comments
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTriggerNativeAction(selectedPost.id, 'open')
+                      }
+                      className="rounded border border-[#16a34a] bg-[#f0fdf4] px-[8px] py-[4px] text-[11px] font-medium text-[#15803d] hover:bg-[#dcfce7]"
+                    >
+                      Open Thread -&gt;
+                    </button>
+                    {isSafeExternalUrl(selectedPost.url) ? (
+                      <a
+                        href={selectedPost.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded border border-[#16a34a] bg-[#f0fdf4] px-[8px] py-[4px] text-[11px] font-medium text-[#15803d] no-underline hover:bg-[#dcfce7]"
+                      >
+                        Original ↗
+                      </a>
+                    ) : null}
+                  </div>
+
+                  {/* Comments Log */}
+                  <div className="mt-[14px] border-t border-[#e2e8f0] pt-[10px]">
+                    <div className="mb-[6px] text-[11px] font-semibold text-[#475569]">
+                      {(() => {
+                        const loaded = selectedPost.comments?.length ?? 0;
+                        const total = Math.max(
+                          selectedPost.metrics.replies ?? 0,
+                          loaded,
+                        );
+                        return loaded > 0 && total > loaded
+                          ? `Comments (${loaded} / ${total})`
+                          : `Comments (${total})`;
+                      })()}
+                    </div>
+                    {selectedPost.comments && selectedPost.comments.length > 0 ? (
+                      <div className="space-y-[8px]">
+                        {selectedPost.comments.map((c) => (
+                          <div
+                            key={c.id}
+                            className="rounded border border-[#e2e8f0] bg-[#ffffff] p-[8px] text-[11.5px]"
+                          >
+                            <div className="font-medium text-[#334155]">
+                              {c.author} · likes={c.likes ?? 0}
+                            </div>
+                            <div className="mt-[2px] text-[#0f172a]">
+                              {c.body}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     ) : (
-                      <div className="space-y-[8px]">
-                        {selectedPost.media.map((m, idx) => (
-                          <img
-                            key={idx}
-                            src={m.url}
-                            alt={m.alt ?? 'Attachment'}
-                            className="max-h-[200px] w-full rounded border border-[#cbd5e1] object-cover"
-                          />
-                        ))}
+                      <div className="text-[11px] text-[#64748b]">
+                        {adapter.loadComments
+                          ? 'Click "Load Comments" to load native comments here.'
+                          : 'Click "Open Thread ->" to load replies from /status/id.'}
                       </div>
                     )}
                   </div>
-                ) : null}
-
-                {/* Native & Local Actions */}
-                <div className="mt-[12px] flex flex-wrap gap-[6px] border-t border-[#e2e8f0] pt-[10px]">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onTriggerNativeAction(selectedPost.id, 'like')
-                    }
-                    className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
-                  >
-                    {adapter.isPostLiked?.(selectedPost.id) ? '♥ Liked' : '♡ Like'}{' '}
-                    ({selectedPost.metrics.likes ?? 0})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onTriggerNativeAction(selectedPost.id, 'bookmark')
-                    }
-                    className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
-                  >
-                    {adapter.isPostBookmarked?.(selectedPost.id)
-                      ? 'Bookmarked'
-                      : 'Bookmark'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleLocalBookmark(selectedPost)}
-                    className="rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[4px] text-[11px] hover:bg-[#f1f5f9]"
-                  >
-                    {settings.localBookmarks[selectedPost.id]
-                      ? '★ Saved'
-                      : '☆ Save'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onTriggerNativeAction(selectedPost.id, 'open')
-                    }
-                    className="rounded border border-[#16a34a] bg-[#f0fdf4] px-[8px] py-[4px] text-[11px] font-medium text-[#15803d] hover:bg-[#dcfce7]"
-                  >
-                    Open Thread -&gt;
-                  </button>
                 </div>
-
-                {/* Comments Log */}
-                <div className="mt-[14px] border-t border-[#e2e8f0] pt-[10px]">
-                  <div className="mb-[6px] text-[11px] font-semibold text-[#475569]">
-                    Comments ({selectedPost.comments?.length ?? 0})
-                  </div>
-                  {selectedPost.comments && selectedPost.comments.length > 0 ? (
-                    <div className="space-y-[8px]">
-                      {selectedPost.comments.map((c) => (
-                        <div
-                          key={c.id}
-                          className="rounded border border-[#e2e8f0] bg-[#ffffff] p-[8px] text-[11.5px]"
-                        >
-                          <div className="font-medium text-[#334155]">
-                            {c.author} · likes={c.likes ?? 0}
-                          </div>
-                          <div className="mt-[2px] text-[#0f172a]">{c.body}</div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-[#64748b]">
-                      Click "Open Thread -&gt;" to load replies from /status/id.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </aside>
-          ) : null}
+              </aside>
+            );
+          })() : null}
         </div>
       ) : (
         /* Mode A (Zhihu): transparent middle passes clicks/scrolls straight to Zhihu DOM */
@@ -596,14 +1025,6 @@ export function CloudSheetView({
             {posts.length} rows
           </span>
         </div>
-
-        <button
-          type="button"
-          onClick={onToggleFollow}
-          className="shrink-0 rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] py-[2px] text-[11px] font-medium text-[#15803d] hover:bg-[#f0fdf4]"
-        >
-          ★ {BRAND_CONFIG.followBarLabelZh}
-        </button>
       </footer>
     </div>
   );

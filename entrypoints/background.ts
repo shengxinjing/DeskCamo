@@ -5,6 +5,7 @@ import {
 } from '../src/config/sites';
 import {
   getSettings,
+  isPagePaused,
   subscribeSettings,
   updateSettings,
 } from '../src/core/storage';
@@ -12,6 +13,7 @@ import type { RuntimeMessage, RuntimeResponse, SiteId } from '../src/types';
 
 const DYNAMIC_SCRIPT_ID = 'deskcamo-site-skin';
 const CONTENT_SCRIPT_FILE = 'content-scripts/deskcamo.js';
+const CONTENT_SCRIPT_RUN_AT = 'document_start' as const;
 
 let syncChain: Promise<SiteId[]> = Promise.resolve([]);
 
@@ -46,9 +48,29 @@ async function computeRegisteredSitesAndOrigins(): Promise<{
 
 async function performSync(): Promise<SiteId[]> {
   const { sites, origins } = await computeRegisteredSitesAndOrigins();
+  const uniqueSortedOrigins = Array.from(new Set(origins)).sort();
   const existing = await chrome.scripting.getRegisteredContentScripts({
     ids: [DYNAMIC_SCRIPT_ID],
   });
+
+  if (uniqueSortedOrigins.length === 0 && existing.length === 0) {
+    return sites;
+  }
+
+  if (existing.length === 1) {
+    const existingMatches = Array.from(
+      new Set(existing[0]?.matches ?? []),
+    ).sort();
+    const matchesIdentical =
+      existing[0]?.runAt === CONTENT_SCRIPT_RUN_AT &&
+      existingMatches.length === uniqueSortedOrigins.length &&
+      existingMatches.every(
+        (origin, idx) => origin === uniqueSortedOrigins[idx],
+      );
+    if (matchesIdentical) {
+      return sites;
+    }
+  }
 
   if (existing.length > 0) {
     await chrome.scripting.unregisterContentScripts({
@@ -56,13 +78,13 @@ async function performSync(): Promise<SiteId[]> {
     });
   }
 
-  if (origins.length > 0) {
+  if (uniqueSortedOrigins.length > 0) {
     await chrome.scripting.registerContentScripts([
       {
         id: DYNAMIC_SCRIPT_ID,
-        matches: origins,
+        matches: uniqueSortedOrigins,
         js: [CONTENT_SCRIPT_FILE],
-        runAt: 'document_idle',
+        runAt: CONTENT_SCRIPT_RUN_AT,
         persistAcrossSessions: true,
       },
     ]);
@@ -173,7 +195,10 @@ async function ensureInjected(tabId: number): Promise<boolean> {
 }
 
 async function injectMatchingOpenTabs(): Promise<void> {
-  const { origins } = await computeRegisteredSitesAndOrigins();
+  const [{ origins }, settings] = await Promise.all([
+    computeRegisteredSitesAndOrigins(),
+    getSettings(),
+  ]);
   if (origins.length === 0) {
     return;
   }
@@ -182,6 +207,9 @@ async function injectMatchingOpenTabs(): Promise<void> {
   await Promise.all(
     tabs.map(async (tab) => {
       if (typeof tab.id !== 'number') {
+        return;
+      }
+      if (tab.url && isPagePaused(settings.pausedPages, tab.url)) {
         return;
       }
       try {
@@ -265,7 +293,26 @@ export default defineBackground(() => {
     void handlePermissionsRemoved(removed);
   });
 
-  subscribeSettings(() => {
+  let lastEnabledSites: Record<SiteId, boolean> | null = null;
+  void getSettings()
+    .then((initial) => {
+      if (lastEnabledSites === null) {
+        lastEnabledSites = { ...initial.enabledSites };
+      }
+    })
+    .catch(() => {
+      // Ignore initial settings read errors on background startup.
+    });
+
+  subscribeSettings((nextSettings) => {
+    const nextSites = nextSettings.enabledSites;
+    if (
+      lastEnabledSites !== null &&
+      SITE_IDS.every((siteId) => lastEnabledSites![siteId] === nextSites[siteId])
+    ) {
+      return;
+    }
+    lastEnabledSites = { ...nextSites };
     void syncDynamicContentScripts();
   });
 

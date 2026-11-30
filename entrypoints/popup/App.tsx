@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BRAND_CONFIG } from '../../src/config/brand';
+import { AuthorModal } from '../../src/ui/AuthorModal';
 import {
   detectSiteFromUrl,
   getSiteOrigins,
@@ -9,6 +10,8 @@ import {
 import {
   DEFAULT_SETTINGS,
   getSettings,
+  isPagePaused,
+  setPagePaused,
   subscribeSettings,
   updateSettings,
 } from '../../src/core/storage';
@@ -57,10 +60,12 @@ export default function App() {
     x: false,
   });
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
+  const [activeTabUrl, setActiveTabUrl] = useState<string | null>(null);
   const [activeSiteId, setActiveSiteId] = useState<SiteId | null>(null);
   const [tabInjected, setTabInjected] = useState(false);
   const [bossActive, setBossActive] = useState(false);
   const [bossEditorOpen, setBossEditorOpen] = useState(false);
+  const [authorOpen, setAuthorOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +82,7 @@ export default function App() {
     const tabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
     const detected = activeTab?.url ? detectSiteFromUrl(activeTab.url) : null;
     setActiveTabId(tabId);
+    setActiveTabUrl(activeTab?.url ?? null);
     setActiveSiteId(detected);
 
     if (tabId !== null && detected !== null) {
@@ -179,8 +185,9 @@ export default function App() {
 
     const currentlyActive =
       grantedSites[activeSiteId] &&
-      tabInjected &&
-      settings.enabledSites[activeSiteId];
+      settings.enabledSites[activeSiteId] &&
+      !pagePaused &&
+      tabInjected;
     const desiredActive = !currentlyActive;
 
     if (desiredActive && !grantedSites[activeSiteId]) {
@@ -196,15 +203,30 @@ export default function App() {
 
     setBusy(true);
     try {
-      if (desiredActive && !settings.enabledSites[activeSiteId]) {
-        await patchSettings({
-          enabledSites: {
+      if (!desiredActive) {
+        if (activeTabUrl) {
+          await patchSettings({
+            pausedPages: setPagePaused(settings.pausedPages, activeTabUrl, true),
+          });
+        }
+      } else {
+        const updates: Partial<DeskCamoSettings> = {};
+        if (activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl)) {
+          updates.pausedPages = setPagePaused(
+            settings.pausedPages,
+            activeTabUrl,
+            false,
+          );
+        }
+        if (!settings.enabledSites[activeSiteId]) {
+          updates.enabledSites = {
             ...settings.enabledSites,
             [activeSiteId]: true,
-          },
-        });
-      }
-      if (desiredActive) {
+          };
+        }
+        if (Object.keys(updates).length > 0) {
+          await patchSettings(updates);
+        }
         await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
       }
       const res = await sendRuntimeMessage({
@@ -215,6 +237,13 @@ export default function App() {
       });
       if (res.ok) {
         setTabInjected(Boolean(res.injected));
+        setStatusNotice(
+          !desiredActive
+            ? '已暂停当前页（刷新后仍保持原样）'
+            : pagePaused
+              ? '已恢复当前页皮肤'
+              : null,
+        );
       } else if (res.error) {
         setStatusNotice(res.error);
       }
@@ -258,6 +287,10 @@ export default function App() {
     activeSiteId !== null &&
     grantedSites[activeSiteId] &&
     settings.enabledSites[activeSiteId];
+  const pagePaused = Boolean(
+    activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl),
+  );
+  const currentPageActive = activeSiteReady && !pagePaused && tabInjected;
 
   return (
     <div className="w-[340px] bg-slate-950 text-slate-100 p-3.5 space-y-3 select-none">
@@ -278,15 +311,25 @@ export default function App() {
             </div>
           </div>
         </div>
-        <span
-          className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-            activeSiteConfig
-              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
-              : 'bg-slate-900 text-slate-400 border-slate-800'
-          }`}
-        >
-          {activeSiteConfig ? activeSiteConfig.shortName : 'Idle'}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+              activeSiteConfig
+                ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                : 'bg-slate-900 text-slate-400 border-slate-800'
+            }`}
+          >
+            {activeSiteConfig ? activeSiteConfig.shortName : 'Idle'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAuthorOpen(true)}
+            title={BRAND_CONFIG.followBarTitleZh}
+            className="px-2 py-0.5 rounded-full text-[11px] font-medium border border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+          >
+            ★ {BRAND_CONFIG.followButtonCompactLabelZh}
+          </button>
+        </div>
       </header>
 
       {/* Current Tab Quick Action */}
@@ -298,11 +341,19 @@ export default function App() {
                 ? `当前站点: ${activeSiteConfig.displayName}`
                 : '当前标签页暂不支持'}
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div
+              className={`text-[11px] ${
+                activeSiteConfig && pagePaused
+                  ? 'text-amber-300/90'
+                  : 'text-slate-400'
+              }`}
+            >
               {activeSiteConfig
-                ? activeSiteConfig.mode === 'css-skin'
-                  ? '纯 CSS 换皮 · 保留原生交互'
-                  : 'DOM Observer + Shadow DOM 隔离'
+                ? pagePaused
+                  ? '当前页已暂停 · 刷新保持原样'
+                  : activeSiteConfig.mode === 'css-skin'
+                    ? '纯 CSS 换皮 · 保留原生交互'
+                    : 'DOM Observer + Shadow DOM 隔离'
                 : '支持站点: zhihu.com / x.com'}
             </div>
           </div>
@@ -313,16 +364,18 @@ export default function App() {
               disabled={busy}
               onClick={() => void handleQuickActionCurrentTab()}
               className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                tabInjected && activeSiteReady
+                currentPageActive
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                   : 'bg-sky-600 hover:bg-sky-500 text-white'
               } disabled:opacity-50`}
             >
               {!grantedSites[activeSiteConfig.id]
                 ? '授权并启用'
-                : tabInjected && activeSiteReady
+                : currentPageActive
                   ? '暂停当前页'
-                  : '立即启用'}
+                  : pagePaused
+                    ? '恢复当前页'
+                    : '立即启用'}
             </button>
           )}
         </div>
@@ -583,6 +636,13 @@ export default function App() {
         <span>{BRAND_CONFIG.taglineZh}</span>
         <span>MIT</span>
       </footer>
+
+      <AuthorModal
+        isOpen={authorOpen}
+        onClose={() => setAuthorOpen(false)}
+        subtitle={`${BRAND_CONFIG.zhName} · ${BRAND_CONFIG.taglineZh}`}
+        compact
+      />
     </div>
   );
 }

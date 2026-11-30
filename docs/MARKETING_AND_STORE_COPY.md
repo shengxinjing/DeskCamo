@@ -107,8 +107,11 @@
 - **点击后展开的轻量 Popover 面板文案**：
   - 标题：`100% 免费开源 · 祝你摸鱼愉快`
   - 副标题：`本插件完全本地运行、零接口、永不收费。如果帮你在工位喘了口气，欢迎顺手点个 Star 或关注作者：`
-  - 链接占位（开发时替换为本人真实链接）：
-    - `GitHub 仓库（求个 Star）`：`https://github.com/<your-handle>/<repo>`
-    - `B 站 / 小红书 / X 主页`：`<your-social-links>`
-    - `作者主线开源专栏：从零手搓 AI Agent（build-your-agent）`：`<your-course-or-repo-link>`
+  - 作者公开主页（已纳入全局 `/author-card` 真源 `~/vibe/dotfiles/agents/skills/author-card/profile.json`）：
+    - `GitHub`：`https://github.com/shengxinjing`（插件上线后可直链本项目仓库求 Star）
+    - `B 站`：`https://space.bilibili.com/26995758`
+    - `小红书`：`https://www.xiaohongshu.com/user/profile/5c7f6b130000000016008ed7`
+    - `X（Twitter）`：`https://x.com/shengxj1`
+    - `YouTube`：`https://www.youtube.com/@shengxj`
+    - `抖音`：抖音号 `itdasheng`（扫码原图见全局 `author-card/assets/douyin-qr.png`）
     - `可选赞赏 / Buy Me a Coffee`（备注：英国工签期间正式开启收款前请先核实合规边界，首发阶段可先仅保留免费关注与 Star）
