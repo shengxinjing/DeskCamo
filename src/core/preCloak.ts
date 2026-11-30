@@ -1,3 +1,4 @@
+import { SITE_IDS } from '../config/sites';
 import { isPagePaused } from './storage';
 import type { DeskCamoSettings, SiteId, SkinMode } from '../types';
 
@@ -26,7 +27,8 @@ export function readPreCloakHint(win: Window): PreCloakHint | null {
     }
     const parsed = JSON.parse(raw) as Partial<PreCloakHint>;
     if (
-      (parsed.siteId !== 'x' && parsed.siteId !== 'zhihu') ||
+      typeof parsed.siteId !== 'string' ||
+      !(SITE_IDS as readonly string[]).includes(parsed.siteId as string) ||
       typeof parsed.enabled !== 'boolean' ||
       (parsed.skin !== 'ide' && parsed.skin !== 'sheet')
     ) {
@@ -51,11 +53,21 @@ export function savePreCloakHint(
   settings: DeskCamoSettings,
 ): void {
   try {
+    const currentOrigin = win.location?.origin?.toLowerCase() ?? '';
+    const sameOriginPausedPages = currentOrigin
+      ? settings.pausedPages.filter((entry) => {
+          try {
+            return new URL(entry).origin.toLowerCase() === currentOrigin;
+          } catch {
+            return false;
+          }
+        })
+      : [];
     const hint: PreCloakHint = {
       siteId,
       enabled: Boolean(settings.enabledSites[siteId]),
       skin: settings.skin,
-      pausedPages: settings.pausedPages,
+      pausedPages: sameOriginPausedPages,
     };
     win.sessionStorage?.setItem(PRECLOAK_STORAGE_KEY, JSON.stringify(hint));
   } catch {

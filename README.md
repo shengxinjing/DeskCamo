@@ -41,8 +41,8 @@ Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo 
   - **Boss Key (`Alt+V` or double-tap `Esc`)**: Instantly switches to a full-screen work view (built-in TypeScript utility code or Q4 metrics sheet, plus local custom templates).
   - **Dynamic Tab Masking**: Replaces `document.title` and favicon with a neutral workspace title and SVG icon, automatically re-guarding against SPA title/icon mutations and restoring originals on pause.
 - **Strict Zero-API Dual-Mode Architecture**
-  - **Mode B (`dom-observer-overlay`) for `zhihu.com` & `x.com`**: Uses a throttled `MutationObserver` to extract rendered DOM posts into an isolated Shadow DOM Dark IDE / Cloud Sheet workspace (avoiding layout breaks on virtualized timelines and CSS-conflict drift on complex feeds), syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, bookmarks, expand/collapse, and comments.
-  - **Mode A (`css-skin`) for planned lightweight static sites (V2EX / Hacker News / Reddit / LINUX DO)**: Scoped CSS skin + Shadow DOM workspace frame preserving native feed layout and interactions.
+  - **Mode B (`dom-observer-overlay`) for `zhihu.com`, `x.com`, `reddit.com` (`www.reddit.com` / `old.reddit.com`), & `v2ex.com`**: Uses a throttled `MutationObserver` to extract rendered DOM posts into an isolated Shadow DOM Dark IDE / Cloud Sheet workspace (avoiding layout breaks on virtualized timelines and CSS-conflict drift on complex feeds), syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, bookmarks, expand/collapse, and comments.
+  - **Mode A (`css-skin`) for planned lightweight static sites (Hacker News / LINUX DO)**: Scoped CSS skin + Shadow DOM workspace frame preserving native feed layout and interactions.
 - **100% Free & Open Source**
   - No accounts, no subscriptions, no popups - only a minimal status-bar entry for open-source links.
 
@@ -73,9 +73,9 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 
 ## How to Use
 
-1. **Authorize a site on demand**: Visit `https://www.zhihu.com/` or `https://x.com/home`, click the DeskCamo icon in your toolbar, and click **Authorize & Enable**. Chrome only prompts for that specific site.
+1. **Authorize a site on demand**: Visit `https://www.zhihu.com/`, `https://x.com/home`, `https://www.reddit.com/` (`old.reddit.com` also supported), or `https://www.v2ex.com/`, click the DeskCamo icon in your toolbar, and click **Authorize & Enable**. Chrome only prompts for that specific site.
 2. **Switch skins & code templates**: Toggle between **Dark IDE** and **Cloud Sheet** from the popup or the in-page workspace bar. In Dark IDE, switch between `TS`, `Python`, `Go`, and `JSON` templates with one click.
-3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X). Native likes, bookmarks, comments, and expansion work as usual.
+3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X, plus native feeds and tabs on Reddit and V2EX). Native likes, bookmarks, comments, and expansion work as usual.
 4. **Control images & videos**: Media is collapsed and videos are muted/paused by default. Hold `Shift` and hover any media badge to view a `160px` grayscale peek preview (release `Shift` to hide instantly), or click `Media: Collapsed` to switch to `Visible`.
 5. **Use Boss Key & pause anytime**: Press `Alt + V` or double-tap `Esc` to switch immediately to the neutral work screen (you can paste your own sanitized code or CSV rows in the popup's **Custom Boss Screen** panel). To restore the original site, click **Pause current tab** or revoke access in the popup / browser extension settings.
 
@@ -83,9 +83,11 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 
 | Site | Mode | Native Tabs | Status |
 |---|---|---|---|
-| `zhihu.com` (Zhihu) | Mode B (`dom-observer-overlay`) | Recommend / Follow / Hot | Day-1 MVP |
-| `x.com` (X) | Mode B (`dom-observer-overlay`) | For You / Following / Lists | Day-1 MVP |
-| V2EX / Hacker News / Reddit / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
+| `zhihu.com` (Zhihu) | Mode B (`dom-observer-overlay`) | Recommend / Follow / Hot | Supported |
+| `x.com` (X) | Mode B (`dom-observer-overlay`) | For You / Following / Lists | Supported |
+| `reddit.com` (`www.reddit.com` / `old.reddit.com`) | Mode B (`dom-observer-overlay`) | Native feed & sort tabs | Supported |
+| `v2ex.com` (V2EX) | Mode B (`dom-observer-overlay`) | Native node & hot tabs | Supported |
+| Hacker News / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
 
 ## Keyboard Shortcuts
 
@@ -107,7 +109,7 @@ DeskCamo requests the minimum Chrome Manifest V3 permissions required and never 
 | `storage` | Save skin, template, privacy shield toggles, local bookmarks, and read markers locally in `chrome.storage.local` |
 | `activeTab` | Apply or pause the reading skin on the current tab when clicked from the popup |
 | `scripting` | Dynamically register/inject the content script only for sites you explicitly authorize |
-| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`) |
+| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`, `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`, `https://www.v2ex.com/*`, `https://v2ex.com/*`) |
 
 Zero requests to any external backend or platform private API. Zero cookies or browsing history collected.
 
@@ -130,7 +132,7 @@ DeskCamo/
 │   ├── deskcamo.content.ts    # Shadow DOM mount, tab mask, boss key, SPA & bfcache hooks
 │   └── popup/                 # Extension toolbar popup UI
 ├── src/
-│   ├── adapters/              # PlatformAdapter implementations (zhihu.ts, x.ts, utils.ts)
+│   ├── adapters/              # PlatformAdapter implementations (zhihu.ts, x.ts, reddit.ts, v2ex.ts, utils.ts)
 │   ├── config/                # Brand copy & single-source site registry
 │   ├── core/                  # Storage, code templates, tab mask, boss key detector
 │   ├── styles/                # Shadow DOM styles & scoped Zhihu host CSS

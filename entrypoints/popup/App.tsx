@@ -44,21 +44,33 @@ async function sendRuntimeMessage(message: RuntimeMessage): Promise<RuntimeRespo
   }
 }
 
+const SUPPORTED_SITES_LABEL = SITE_IDS.map(
+  (id) => SITE_REGISTRY[id].shortName,
+).join(' / ');
+
+function createEmptyGrantedMap(): GrantedMap {
+  return SITE_IDS.reduce((acc, siteId) => {
+    acc[siteId] = false;
+    return acc;
+  }, {} as GrantedMap);
+}
+
 async function readGrantedSites(): Promise<GrantedMap> {
   const perms = await chrome.permissions.getAll();
   const grantedSet = new Set(perms.origins ?? []);
-  return {
-    zhihu: SITE_REGISTRY.zhihu.origins.every((origin) => grantedSet.has(origin)),
-    x: SITE_REGISTRY.x.origins.every((origin) => grantedSet.has(origin)),
-  };
+  return SITE_IDS.reduce((acc, siteId) => {
+    acc[siteId] = SITE_REGISTRY[siteId].origins.every((origin) =>
+      grantedSet.has(origin),
+    );
+    return acc;
+  }, {} as GrantedMap);
 }
 
 export default function App() {
   const [settings, setSettings] = useState<DeskCamoSettings>(DEFAULT_SETTINGS);
-  const [grantedSites, setGrantedSites] = useState<GrantedMap>({
-    zhihu: false,
-    x: false,
-  });
+  const [grantedSites, setGrantedSites] = useState<GrantedMap>(() =>
+    createEmptyGrantedMap(),
+  );
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
   const [activeTabUrl, setActiveTabUrl] = useState<string | null>(null);
   const [activeSiteId, setActiveSiteId] = useState<SiteId | null>(null);
@@ -255,7 +267,9 @@ export default function App() {
 
   const handleTriggerBossKey = async () => {
     if (activeTabId === null || activeSiteId === null) {
-      setStatusNotice('请在 zhihu.com 或 x.com 标签页中使用老板键');
+      setStatusNotice(
+        `请在已支持站点 (${SUPPORTED_SITES_LABEL}) 标签页中使用老板键`,
+      );
       return;
     }
     if (!grantedSites[activeSiteId]) {
@@ -354,7 +368,7 @@ export default function App() {
                   : activeSiteConfig.mode === 'css-skin'
                     ? '纯 CSS 换皮 · 保留原生交互'
                     : 'DOM Observer + Shadow DOM 隔离'
-                : '支持站点: zhihu.com / x.com'}
+                : `支持站点: ${SUPPORTED_SITES_LABEL}`}
             </div>
           </div>
 

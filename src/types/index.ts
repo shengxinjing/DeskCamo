@@ -4,7 +4,7 @@ export type CodeTemplate = 'ts' | 'python' | 'go' | 'json';
 
 export type MediaMode = 'collapsed' | 'visible';
 
-export type SiteId = 'zhihu' | 'x';
+export type SiteId = 'zhihu' | 'x' | 'reddit' | 'v2ex';
 
 export type SheetDensity = 'compact' | 'comfortable';
 

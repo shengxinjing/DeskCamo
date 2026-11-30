@@ -29,9 +29,31 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     origins: ['https://x.com/*', 'https://twitter.com/*'],
     hosts: ['x.com', 'twitter.com'],
   },
+  reddit: {
+    id: 'reddit',
+    displayName: 'reddit.com',
+    shortName: 'reddit.com',
+    hostLabel: '社区帖子',
+    mode: 'dom-observer-overlay',
+    origins: [
+      'https://www.reddit.com/*',
+      'https://old.reddit.com/*',
+      'https://reddit.com/*',
+    ],
+    hosts: ['www.reddit.com', 'old.reddit.com', 'reddit.com'],
+  },
+  v2ex: {
+    id: 'v2ex',
+    displayName: 'v2ex.com',
+    shortName: 'v2ex.com',
+    hostLabel: '技术论坛',
+    mode: 'dom-observer-overlay',
+    origins: ['https://www.v2ex.com/*', 'https://v2ex.com/*'],
+    hosts: ['www.v2ex.com', 'v2ex.com'],
+  },
 };
 
-export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x'] as const;
+export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex'] as const;
 
 export const ALL_SITE_ORIGINS: readonly string[] = SITE_IDS.flatMap(
   (siteId) => SITE_REGISTRY[siteId].origins,

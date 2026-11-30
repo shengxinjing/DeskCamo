@@ -1,3 +1,4 @@
+import { SITE_IDS } from '../config/sites';
 import type {
   CodeTemplate,
   DeskCamoSettings,
@@ -35,6 +36,8 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
   enabledSites: {
     zhihu: true,
     x: true,
+    reddit: true,
+    v2ex: true,
   },
   localBookmarks: {},
   readPostIds: [],
@@ -196,6 +199,14 @@ export function normalizeSettings(raw: unknown): DeskCamoSettings {
   }
   const input = raw as Partial<DeskCamoSettings>;
   const rawSites = (input.enabledSites ?? {}) as Partial<Record<SiteId, unknown>>;
+  const enabledSites = {} as Record<SiteId, boolean>;
+  for (const siteId of SITE_IDS) {
+    const candidate = rawSites[siteId];
+    enabledSites[siteId] =
+      typeof candidate === 'boolean'
+        ? candidate
+        : DEFAULT_SETTINGS.enabledSites[siteId];
+  }
 
   return {
     skin: isValidSkin(input.skin) ? input.skin : DEFAULT_SETTINGS.skin,
@@ -219,16 +230,7 @@ export function normalizeSettings(raw: unknown): DeskCamoSettings {
       typeof input.customBossSheet === 'string'
         ? input.customBossSheet
         : DEFAULT_SETTINGS.customBossSheet,
-    enabledSites: {
-      zhihu:
-        typeof rawSites.zhihu === 'boolean'
-          ? rawSites.zhihu
-          : DEFAULT_SETTINGS.enabledSites.zhihu,
-      x:
-        typeof rawSites.x === 'boolean'
-          ? rawSites.x
-          : DEFAULT_SETTINGS.enabledSites.x,
-    },
+    enabledSites,
     localBookmarks: normalizeBookmarks(input.localBookmarks),
     readPostIds: normalizeReadPostIds(input.readPostIds),
     pausedPages: normalizePausedPages(input.pausedPages),

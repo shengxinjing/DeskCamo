@@ -48,7 +48,7 @@ describe('document_start anti-flash preCloak', () => {
     savePreCloakHint(window, 'zhihu', {
       ...DEFAULT_SETTINGS,
       skin: 'sheet',
-      enabledSites: { x: false, zhihu: true },
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, x: false, zhihu: true },
       pausedPages: [],
     });
 
@@ -75,7 +75,7 @@ describe('document_start anti-flash preCloak', () => {
     savePreCloakHint(window, 'zhihu', {
       ...DEFAULT_SETTINGS,
       skin: 'ide',
-      enabledSites: { x: false, zhihu: true },
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, x: false, zhihu: true },
       pausedPages: [window.location.href],
     });
 
@@ -87,7 +87,7 @@ describe('document_start anti-flash preCloak', () => {
     savePreCloakHint(window, 'zhihu', {
       ...DEFAULT_SETTINGS,
       skin: 'ide',
-      enabledSites: { x: false, zhihu: false },
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, x: false, zhihu: false },
       pausedPages: [],
     });
     const clearDisabled = applyPreCloakIfNeeded(document, window, 'zhihu');
@@ -111,5 +111,53 @@ describe('document_start anti-flash preCloak', () => {
     vi.advanceTimersByTime(1600);
     expect(document.documentElement.hasAttribute(PRECLOAK_ATTR)).toBe(false);
     expect(document.getElementById(PRECLOAK_STYLE_ID)).toBeNull();
+  });
+
+  it('round-trips reddit and v2ex site IDs and strips cross-origin pausedPages from sessionStorage', () => {
+    const sameOriginUrl = window.location.href;
+    const crossOriginZhihu = 'https://www.zhihu.com/question/123456';
+    const crossOriginX = 'https://x.com/home';
+    const crossOriginV2ex = 'https://www.v2ex.com/t/100001';
+
+    savePreCloakHint(window, 'reddit', {
+      ...DEFAULT_SETTINGS,
+      skin: 'sheet',
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, reddit: true },
+      pausedPages: [
+        sameOriginUrl,
+        crossOriginZhihu,
+        crossOriginX,
+        crossOriginV2ex,
+        'not-a-valid-url',
+      ],
+    });
+
+    const rawReddit = sessionStorage.getItem(PRECLOAK_STORAGE_KEY);
+    expect(rawReddit).not.toBeNull();
+    expect(rawReddit).toContain(sameOriginUrl);
+    expect(rawReddit).not.toContain(crossOriginZhihu);
+    expect(rawReddit).not.toContain(crossOriginX);
+    expect(rawReddit).not.toContain(crossOriginV2ex);
+
+    expect(readPreCloakHint(window)).toEqual({
+      siteId: 'reddit',
+      enabled: true,
+      skin: 'sheet',
+      pausedPages: [sameOriginUrl],
+    });
+
+    savePreCloakHint(window, 'v2ex', {
+      ...DEFAULT_SETTINGS,
+      skin: 'ide',
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, v2ex: false },
+      pausedPages: [crossOriginZhihu],
+    });
+
+    expect(readPreCloakHint(window)).toEqual({
+      siteId: 'v2ex',
+      enabled: false,
+      skin: 'ide',
+      pausedPages: [],
+    });
   });
 });

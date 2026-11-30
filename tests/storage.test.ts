@@ -41,14 +41,23 @@ describe('storage and site detection', () => {
       skin: 'sheet',
       codeTemplate: 'python',
       sheetWrap: true,
-      enabledSites: { zhihu: true, x: false },
+      enabledSites: {
+        ...DEFAULT_SETTINGS.enabledSites,
+        zhihu: true,
+        x: false,
+      },
     });
 
     expect(initial.sheetWrap).toBe(false);
     expect(updated.skin).toBe('sheet');
     expect(updated.codeTemplate).toBe('python');
     expect(updated.sheetWrap).toBe(true);
-    expect(updated.enabledSites).toEqual({ zhihu: true, x: false });
+    expect(updated.enabledSites).toEqual({
+      zhihu: true,
+      x: false,
+      reddit: true,
+      v2ex: true,
+    });
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
@@ -81,7 +90,12 @@ describe('storage and site detection', () => {
     expect(sanitized.mediaMode).toBe(DEFAULT_SETTINGS.mediaMode);
     expect(sanitized.maskTab).toBe(DEFAULT_SETTINGS.maskTab);
     expect(sanitized.sheetWrap).toBe(false);
-    expect(sanitized.enabledSites).toEqual({ zhihu: false, x: true });
+    expect(sanitized.enabledSites).toEqual({
+      zhihu: false,
+      x: true,
+      reddit: true,
+      v2ex: true,
+    });
     expect(sanitized.localBookmarks).toEqual({});
   });
 
@@ -120,11 +134,17 @@ describe('storage and site detection', () => {
     unsubscribe();
   });
 
-  it('detects supported MVP sites accurately from URL', () => {
+  it('detects supported sites accurately from URL', () => {
     expect(detectSiteFromUrl('https://www.zhihu.com/hot')).toBe('zhihu');
     expect(detectSiteFromUrl('https://zhuanlan.zhihu.com/p/123')).toBeNull();
     expect(detectSiteFromUrl('https://x.com/home')).toBe('x');
     expect(detectSiteFromUrl('https://twitter.com/explore')).toBe('x');
+    expect(detectSiteFromUrl('https://www.reddit.com/r/programming/')).toBe('reddit');
+    expect(detectSiteFromUrl('https://old.reddit.com/r/rust/')).toBe('reddit');
+    expect(detectSiteFromUrl('https://reddit.com/')).toBe('reddit');
+    expect(detectSiteFromUrl('https://www.v2ex.com/?tab=tech')).toBe('v2ex');
+    expect(detectSiteFromUrl('https://v2ex.com/t/100001')).toBe('v2ex');
+    expect(detectSiteFromUrl('http://www.v2ex.com/')).toBeNull();
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();

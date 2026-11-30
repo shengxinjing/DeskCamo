@@ -41,8 +41,8 @@
   - **真工作态老板键（`Alt+V` 或双击 `Esc`）**：瞬间切回全屏拟真工作台（内置 TypeScript 工具源码或季度指标表格，支持粘贴本地脱敏模板）。
   - **标签页动态伪装**：自动替换网页 `Title` 与 `Favicon` 为中性工作台标题和极简 SVG 图标，持续防御 SPA 路由改写，停用时干净还原。
 - **零接口双模式架构**
-  - **Mode B（`dom-observer-overlay`，知乎 `zhihu.com` 与 `x.com`）**：通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM 引擎渲染 Dark IDE 与 Cloud Sheet（兼顾虚拟滚动定位稳定性与复杂站点的样式零冲突），同步底层滚动加载分页，并将 Tab、点赞、收藏、展开/收起与评论点击直接转发给原生节点。
-  - **Mode A（`css-skin`，规划中的轻量静态站点：V2EX / Hacker News / Reddit / LINUX DO）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，保留轻量静态页面原生交互。
+  - **Mode B（`dom-observer-overlay`，知乎 `zhihu.com`、`x.com`、Reddit `reddit.com` 与 V2EX `v2ex.com`）**：通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM 引擎渲染 Dark IDE 与 Cloud Sheet（兼顾虚拟滚动定位稳定性与复杂站点的样式零冲突），同步底层滚动加载分页，并将 Tab、点赞、收藏、展开/收起与评论点击直接转发给原生节点。
+  - **Mode A（`css-skin`，规划中的轻量静态站点：Hacker News / LINUX DO）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，保留轻量静态页面原生交互。
 - **100% 免费开源**
   - 无账号、无付费墙、无弹窗打扰，仅在底部状态栏保留极克制的开源关注入口。
 
@@ -73,9 +73,9 @@ pnpm build
 
 ## 使用指南
 
-1. **按需授权启用站点**：打开 `https://www.zhihu.com/` 或 `https://x.com/home`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
+1. **按需授权启用站点**：打开 `https://www.zhihu.com/`、`https://x.com/home`、`https://www.reddit.com/`（同时支持 `old.reddit.com`）或 `https://www.v2ex.com/`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
 2. **一键切换皮肤与代码模板**：在弹出面板或页面内工作台按钮中随时切换 **Dark IDE** 与 **Cloud Sheet**；Dark IDE 支持一键切换 `TS`、`Python`、`Go`、`JSON` 4 种代码伪装模板。
-3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists），点赞、书签、展开与评论均直接走原生交互。
+3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists，以及 Reddit 与 V2EX 的站内原生分类 / 排序 Tab），点赞、书签、展开与评论均直接走原生交互。
 4. **图片与视频防窥控制**：默认折叠所有大图并静音暂停视频；按住 `Shift` 同时把鼠标悬停在媒体占位条上，右下角即弹出 `160px` 灰阶迷你预览图，松开 `Shift` 立刻隐藏。需要正常浏览图片时，点击工具栏里的 `Media: Collapsed` 切到 `Visible` 即可。
 5. **老板键与随时暂停 / 撤销**：按下 `Alt + V` 或连续双击 `Esc` 瞬间切到内置工作屏（可在弹窗「自定义老板键工作屏」中粘贴自己的脱敏代码或 CSV 表格行）。想要恢复原网页，点击弹窗中的「**暂停当前页**」，或点击「**撤销**」直接收回域名权限。
 
@@ -83,9 +83,11 @@ pnpm build
 
 | 站点 | 适配模式 | 原生分类 Tab | 当前状态 |
 |---|---|---|---|
-| 知乎（`zhihu.com`） | Mode B（`dom-observer-overlay`） | 推荐 / 关注 / 热榜 | Day-1 MVP 已完成 |
-| `x.com` | Mode B（`dom-observer-overlay`） | For You / Following / Lists | Day-1 MVP 已完成 |
-| V2EX / Hacker News / Reddit / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
+| 知乎（`zhihu.com`） | Mode B（`dom-observer-overlay`） | 推荐 / 关注 / 热榜 | 已支持 |
+| `x.com` | Mode B（`dom-observer-overlay`） | For You / Following / Lists | 已支持 |
+| Reddit（`www.reddit.com` / `old.reddit.com` / `reddit.com`） | Mode B（`dom-observer-overlay`） | 站内原生信息流与排序 Tab | 已支持 |
+| V2EX（`v2ex.com` / `www.v2ex.com`） | Mode B（`dom-observer-overlay`） | 站内原生节点与热议 Tab | 已支持 |
+| Hacker News / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
 
 ## 快捷键一览
 
@@ -107,7 +109,7 @@ DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_ur
 | `storage` | 在本地 `chrome.storage.local` 保存皮肤、模板、护盾开关、本地收藏与已读标记 |
 | `activeTab` | 点击工具栏图标时对当前标签页启用或暂停阅读皮肤 |
 | `scripting` | 仅针对你明确授权的站点动态注册和注入内容脚本 |
-| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`），随时可在弹窗或扩展管理页撤销 |
+| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`、`https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`、`https://www.v2ex.com/*`、`https://v2ex.com/*`），随时可在弹窗或扩展管理页撤销 |
 
 插件自身不发起任何外部请求，不调用平台私有接口，不读取也不上传 Cookie 或浏览历史。
 
@@ -130,7 +132,7 @@ DeskCamo/
 │   ├── deskcamo.content.ts    # Shadow DOM 挂载、标签页伪装、老板键、SPA 与 bfcache 监听
 │   └── popup/                 # 工具栏弹出设置面板
 ├── src/
-│   ├── adapters/              # 平台适配器（zhihu.ts、x.ts、utils.ts）
+│   ├── adapters/              # 平台适配器（zhihu.ts、x.ts、reddit.ts、v2ex.ts、utils.ts）
 │   ├── config/                # 品牌配置与统一站点注册表
 │   ├── core/                  # 本地存储、代码模板引擎、标签页伪装、老板键检测
 │   ├── styles/                # Shadow DOM 样式与知乎宿主 CSS 换皮
