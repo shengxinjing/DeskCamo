@@ -2,6 +2,7 @@ import type { PlatformAdapter, SiteId } from '../types';
 import { RedditAdapter } from './reddit';
 import { V2exAdapter } from './v2ex';
 import { XAdapter } from './x';
+import { XueqiuAdapter } from './xueqiu';
 import { ZhihuAdapter } from './zhihu';
 
 export function createAdapterForSite(
@@ -18,10 +19,13 @@ export function createAdapterForSite(
       return new RedditAdapter(doc, win);
     case 'v2ex':
       return new V2exAdapter(doc, win);
+    case 'xueqiu':
+      return new XueqiuAdapter(doc, win);
   }
 }
 
 export { RedditAdapter } from './reddit';
 export { V2exAdapter } from './v2ex';
 export { XAdapter } from './x';
+export { XueqiuAdapter } from './xueqiu';
 export { ZhihuAdapter } from './zhihu';

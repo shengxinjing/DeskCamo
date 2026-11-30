@@ -113,11 +113,12 @@ describe('document_start anti-flash preCloak', () => {
     expect(document.getElementById(PRECLOAK_STYLE_ID)).toBeNull();
   });
 
-  it('round-trips reddit and v2ex site IDs and strips cross-origin pausedPages from sessionStorage', () => {
+  it('round-trips reddit, v2ex, and xueqiu site IDs and strips cross-origin pausedPages from sessionStorage', () => {
     const sameOriginUrl = window.location.href;
     const crossOriginZhihu = 'https://www.zhihu.com/question/123456';
     const crossOriginX = 'https://x.com/home';
     const crossOriginV2ex = 'https://www.v2ex.com/t/100001';
+    const crossOriginXueqiu = 'https://xueqiu.com/S/SH600519';
 
     savePreCloakHint(window, 'reddit', {
       ...DEFAULT_SETTINGS,
@@ -128,6 +129,7 @@ describe('document_start anti-flash preCloak', () => {
         crossOriginZhihu,
         crossOriginX,
         crossOriginV2ex,
+        crossOriginXueqiu,
         'not-a-valid-url',
       ],
     });
@@ -138,6 +140,7 @@ describe('document_start anti-flash preCloak', () => {
     expect(rawReddit).not.toContain(crossOriginZhihu);
     expect(rawReddit).not.toContain(crossOriginX);
     expect(rawReddit).not.toContain(crossOriginV2ex);
+    expect(rawReddit).not.toContain(crossOriginXueqiu);
 
     expect(readPreCloakHint(window)).toEqual({
       siteId: 'reddit',
@@ -158,6 +161,25 @@ describe('document_start anti-flash preCloak', () => {
       enabled: false,
       skin: 'ide',
       pausedPages: [],
+    });
+
+    savePreCloakHint(window, 'xueqiu', {
+      ...DEFAULT_SETTINGS,
+      skin: 'sheet',
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, xueqiu: true },
+      pausedPages: [sameOriginUrl, crossOriginXueqiu],
+    });
+
+    const rawXueqiu = sessionStorage.getItem(PRECLOAK_STORAGE_KEY);
+    expect(rawXueqiu).not.toBeNull();
+    expect(rawXueqiu).toContain(sameOriginUrl);
+    expect(rawXueqiu).not.toContain(crossOriginXueqiu);
+
+    expect(readPreCloakHint(window)).toEqual({
+      siteId: 'xueqiu',
+      enabled: true,
+      skin: 'sheet',
+      pausedPages: [sameOriginUrl],
     });
   });
 });

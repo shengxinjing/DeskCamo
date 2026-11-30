@@ -51,9 +51,18 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     origins: ['https://www.v2ex.com/*', 'https://v2ex.com/*'],
     hosts: ['www.v2ex.com', 'v2ex.com'],
   },
+  xueqiu: {
+    id: 'xueqiu',
+    displayName: 'xueqiu.com',
+    shortName: 'xueqiu.com',
+    hostLabel: '投资社区',
+    mode: 'dom-observer-overlay',
+    origins: ['https://xueqiu.com/*', 'https://www.xueqiu.com/*'],
+    hosts: ['xueqiu.com', 'www.xueqiu.com'],
+  },
 };
 
-export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex'] as const;
+export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex', 'xueqiu'] as const;
 
 export const ALL_SITE_ORIGINS: readonly string[] = SITE_IDS.flatMap(
   (siteId) => SITE_REGISTRY[siteId].origins,

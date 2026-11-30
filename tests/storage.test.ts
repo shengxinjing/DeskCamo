@@ -57,6 +57,7 @@ describe('storage and site detection', () => {
       x: false,
       reddit: true,
       v2ex: true,
+      xueqiu: true,
     });
     expect(listener).toHaveBeenCalledTimes(1);
 
@@ -95,6 +96,7 @@ describe('storage and site detection', () => {
       x: true,
       reddit: true,
       v2ex: true,
+      xueqiu: true,
     });
     expect(sanitized.localBookmarks).toEqual({});
   });
@@ -145,6 +147,10 @@ describe('storage and site detection', () => {
     expect(detectSiteFromUrl('https://www.v2ex.com/?tab=tech')).toBe('v2ex');
     expect(detectSiteFromUrl('https://v2ex.com/t/100001')).toBe('v2ex');
     expect(detectSiteFromUrl('http://www.v2ex.com/')).toBeNull();
+    expect(detectSiteFromUrl('https://xueqiu.com/')).toBe('xueqiu');
+    expect(detectSiteFromUrl('https://xueqiu.com/S/SH600519')).toBe('xueqiu');
+    expect(detectSiteFromUrl('https://www.xueqiu.com/9502031395/355593874')).toBe('xueqiu');
+    expect(detectSiteFromUrl('http://xueqiu.com/')).toBeNull();
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();

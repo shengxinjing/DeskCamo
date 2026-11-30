@@ -4,7 +4,7 @@ export type CodeTemplate = 'ts' | 'python' | 'go' | 'json';
 
 export type MediaMode = 'collapsed' | 'visible';
 
-export type SiteId = 'zhihu' | 'x' | 'reddit' | 'v2ex';
+export type SiteId = 'zhihu' | 'x' | 'reddit' | 'v2ex' | 'xueqiu';
 
 export type SheetDensity = 'compact' | 'comfortable';
 
@@ -18,7 +18,7 @@ export interface UnifiedComment {
 
 export interface UnifiedPost {
   id: string;
-  platform: 'x' | 'zhihu' | 'v2ex' | 'hn' | 'reddit' | 'linuxdo' | 'rss' | string;
+  platform: 'x' | 'zhihu' | 'v2ex' | 'hn' | 'reddit' | 'xueqiu' | 'linuxdo' | 'rss' | string;
   tabKey: string;
   title?: string;
   body: string;
