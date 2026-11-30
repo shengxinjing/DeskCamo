@@ -16,6 +16,17 @@ export interface UnifiedComment {
   likes?: number;
 }
 
+export interface UnifiedMediaItem {
+  type: 'image' | 'video';
+  /** Image URL or video poster thumbnail URL; empty string allowed for posterless videos. */
+  url: string;
+  alt?: string;
+  /** Optional direct-playable video URL (https/http .mp4/.webm etc., never blob: or .m3u8/.mpd). */
+  playableUrl?: string;
+  /** True when the video is a looping GIF (such as X tweet_video GIF). */
+  isGif?: boolean;
+}
+
 export interface UnifiedPost {
   id: string;
   platform: 'x' | 'zhihu' | 'v2ex' | 'hn' | 'reddit' | 'xueqiu' | 'linuxdo' | 'rss' | string;
@@ -34,11 +45,7 @@ export interface UnifiedPost {
     heat?: string;
   };
   tags?: string[];
-  media?: Array<{
-    type: 'image' | 'video';
-    url: string;
-    alt?: string;
-  }>;
+  media?: UnifiedMediaItem[];
   url: string;
   comments?: UnifiedComment[];
   liked?: boolean;
@@ -61,6 +68,8 @@ export interface MediaPeekInfo {
   type: 'image' | 'video';
   alt?: string;
   label?: string;
+  playableUrl?: string;
+  isGif?: boolean;
 }
 
 export interface AdapterFilterState {

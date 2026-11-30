@@ -93,6 +93,18 @@ describe('document_start anti-flash preCloak', () => {
     const clearDisabled = applyPreCloakIfNeeded(document, window, 'zhihu');
     expect(document.documentElement.hasAttribute(PRECLOAK_ATTR)).toBe(false);
     clearDisabled();
+
+    savePreCloakHint(window, 'x', {
+      ...DEFAULT_SETTINGS,
+      skin: 'ide',
+      enabledSites: { ...DEFAULT_SETTINGS.enabledSites, x: true },
+      pausedPages: [],
+    });
+    window.history.replaceState({}, '', '/alice/status/123#deskcamo-raw');
+    const clearRaw = applyPreCloakIfNeeded(document, window, 'x');
+    expect(document.documentElement.hasAttribute(PRECLOAK_ATTR)).toBe(false);
+    expect(document.getElementById(PRECLOAK_STYLE_ID)).toBeNull();
+    clearRaw();
   });
 
   it('skips cloaking when injected after loading and auto-clears on safety timeout', () => {

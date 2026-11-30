@@ -1,8 +1,8 @@
+import { SITE_IDS } from '../src/config/sites';
 import {
-  matchesOriginPattern,
-  SITE_IDS,
-  SITE_REGISTRY,
-} from '../src/config/sites';
+  computeRegisteredSitesAndOriginsFromState,
+  computeSitesToDisableOnRevoke,
+} from '../src/core/sitePermissions';
 import {
   getSettings,
   isPagePaused,
@@ -25,25 +25,10 @@ async function computeRegisteredSitesAndOrigins(): Promise<{
     chrome.permissions.getAll(),
     getSettings(),
   ]);
-  const grantedOrigins = new Set(permissions.origins ?? []);
-
-  const sites: SiteId[] = [];
-  const origins: string[] = [];
-
-  for (const siteId of SITE_IDS) {
-    if (!settings.enabledSites[siteId]) {
-      continue;
-    }
-    const siteOrigins = SITE_REGISTRY[siteId].origins.filter((origin) =>
-      grantedOrigins.has(origin),
-    );
-    if (siteOrigins.length > 0) {
-      sites.push(siteId);
-      origins.push(...siteOrigins);
-    }
-  }
-
-  return { sites, origins };
+  return computeRegisteredSitesAndOriginsFromState(
+    permissions.origins ?? [],
+    settings.enabledSites,
+  );
 }
 
 async function performSync(): Promise<SiteId[]> {
@@ -98,23 +83,6 @@ export function syncDynamicContentScripts(): Promise<SiteId[]> {
   return syncChain;
 }
 
-function originTouchedByRevoked(
-  siteOrigin: string,
-  revokedOrigins: string[],
-): boolean {
-  if (revokedOrigins.includes(siteOrigin)) {
-    return true;
-  }
-  const siteBaseUrl = siteOrigin.replace(/\*$/, '');
-  return revokedOrigins.some((pattern) => {
-    const patternBaseUrl = pattern.replace(/\*$/, '');
-    return (
-      matchesOriginPattern(siteBaseUrl, pattern) ||
-      matchesOriginPattern(patternBaseUrl, siteOrigin)
-    );
-  });
-}
-
 export async function handlePermissionsRemoved(
   removed: chrome.permissions.Permissions,
 ): Promise<void> {
@@ -122,23 +90,10 @@ export async function handlePermissionsRemoved(
 
   const revokedOrigins = removed.origins ?? [];
   const permissions = await chrome.permissions.getAll();
-  const grantedOrigins = new Set(permissions.origins ?? []);
-
-  const sitesToDisable: SiteId[] = [];
-  for (const siteId of SITE_IDS) {
-    const siteOrigins = SITE_REGISTRY[siteId].origins;
-    const touched =
-      revokedOrigins.length > 0 &&
-      siteOrigins.some((origin) =>
-        originTouchedByRevoked(origin, revokedOrigins),
-      );
-    const hasRemaining = siteOrigins.some((origin) =>
-      grantedOrigins.has(origin),
-    );
-    if (touched && !hasRemaining) {
-      sitesToDisable.push(siteId);
-    }
-  }
+  const sitesToDisable = computeSitesToDisableOnRevoke(
+    revokedOrigins,
+    permissions.origins ?? [],
+  );
 
   if (sitesToDisable.length > 0) {
     const current = await getSettings();

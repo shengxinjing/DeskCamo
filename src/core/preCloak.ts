@@ -1,4 +1,5 @@
 import { SITE_IDS } from '../config/sites';
+import { hasRawViewBypass } from './mediaUtils';
 import { isPagePaused } from './storage';
 import type { DeskCamoSettings, SiteId, SkinMode } from '../types';
 
@@ -91,6 +92,10 @@ export function applyPreCloakIfNeeded(
 
   const root = doc.documentElement;
   if (!root) {
+    return () => {};
+  }
+
+  if (hasRawViewBypass(win.location?.href)) {
     return () => {};
   }
 

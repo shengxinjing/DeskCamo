@@ -201,7 +201,6 @@ export function AuthorModal({
 }: AuthorModalProps) {
   const [copied, setCopied] = useState(false);
   const [qrZoomed, setQrZoomed] = useState(false);
-  const [qrExpanded, setQrExpanded] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   const isZh = locale === 'zh';
@@ -247,7 +246,6 @@ export function AuthorModal({
     if (!isOpen) {
       setCopied(false);
       setQrZoomed(false);
-      setQrExpanded(false);
     }
     return () => {
       if (copyTimerRef.current !== null && typeof window !== 'undefined') {
@@ -324,7 +322,7 @@ export function AuthorModal({
           onPointerDown={(e) => e.stopPropagation()}
           className={`relative overflow-y-auto border border-white/15 bg-slate-950/95 text-white shadow-2xl backdrop-blur-xl dc-scroll-dark ${
             compact
-              ? 'max-h-[calc(100vh-20px)] w-full rounded-2xl p-3.5'
+              ? 'max-h-[calc(100vh-20px)] w-full rounded-2xl p-3'
               : 'max-h-[90vh] w-full max-w-md rounded-3xl p-5'
           }`}
         >
@@ -435,85 +433,51 @@ export function AuthorModal({
           {showDouyin && (
             <div
               className={`rounded-2xl border border-white/15 bg-white/[0.04] ${
-                compact ? 'mt-3 p-2.5' : 'mt-4 p-4'
+                compact ? 'mt-2.5 p-2.5' : 'mt-4 p-4'
               }`}
             >
-              {!compact ? (
-                <>
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-slate-100">
-                      {isZh ? '抖音扫码关注' : 'Douyin (Scan QR)'}
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-                      <ZoomInIcon className="h-3 w-3" />
-                      {isZh ? '点击二维码放大' : 'Click to enlarge'}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setQrZoomed(true)}
-                    className="group mx-auto flex w-fit justify-center overflow-hidden rounded-2xl border border-white/15 bg-slate-900/75 p-2 shadow-inner transition hover:border-amber-300/60 cursor-pointer"
-                    title={
-                      isZh ? '点击放大查看抖音二维码' : 'Click to enlarge Douyin QR'
-                    }
-                  >
-                    <img
-                      src={resolvedQrSrc}
-                      alt="抖音扫码关注 · 花果山大圣 (itdasheng)"
-                      className="block h-[240px] w-[161px] rounded-xl object-contain transition duration-200 group-hover:scale-[1.02]"
-                    />
-                  </button>
-                </>
-              ) : (
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="text-[11px] font-bold text-slate-100">
-                    {isZh ? '抖音关注' : 'Douyin'}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setQrExpanded((prev) => !prev)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-slate-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
-                  >
-                    <ZoomInIcon className="h-3 w-3" />
-                    <span>
-                      {qrExpanded
-                        ? isZh
-                          ? '收起二维码'
-                          : 'Hide QR'
-                        : isZh
-                          ? '展开抖音二维码'
-                          : 'Show Douyin QR'}
-                    </span>
-                  </button>
+              <div
+                className={`flex items-center justify-between gap-2 ${
+                  compact ? 'mb-2' : 'mb-2.5'
+                }`}
+              >
+                <div
+                  className={`font-bold text-slate-100 ${
+                    compact ? 'text-[11px]' : 'text-xs'
+                  }`}
+                >
+                  {isZh ? '抖音扫码关注' : 'Douyin (Scan QR)'}
                 </div>
-              )}
+                <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                  <ZoomInIcon className="h-3 w-3" />
+                  {isZh ? '点击二维码放大' : 'Click to enlarge'}
+                </span>
+              </div>
 
-              {compact && qrExpanded && (
-                <div className="mb-2.5 flex flex-col items-center">
-                  <button
-                    type="button"
-                    onClick={() => setQrZoomed(true)}
-                    className="group mx-auto flex w-fit justify-center overflow-hidden rounded-xl border border-white/15 bg-slate-900/75 p-1.5 shadow-inner transition hover:border-amber-300/60 cursor-pointer"
-                    title={
-                      isZh ? '点击放大查看抖音二维码' : 'Click to enlarge Douyin QR'
-                    }
-                  >
-                    <img
-                      src={resolvedQrSrc}
-                      alt="抖音扫码关注 · 花果山大圣 (itdasheng)"
-                      className="block h-[190px] w-[127px] rounded-lg object-contain transition duration-200 group-hover:scale-[1.02]"
-                    />
-                  </button>
-                  <span className="mt-1 text-[10px] text-slate-400">
-                    {isZh ? '点击二维码放大' : 'Click to enlarge'}
-                  </span>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setQrZoomed(true)}
+                className={`group mx-auto flex w-fit justify-center overflow-hidden border border-white/15 bg-slate-900/75 shadow-inner transition hover:border-amber-300/60 cursor-pointer ${
+                  compact ? 'rounded-xl p-1.5' : 'rounded-2xl p-2'
+                }`}
+                title={
+                  isZh ? '点击放大查看抖音二维码' : 'Click to enlarge Douyin QR'
+                }
+              >
+                <img
+                  src={resolvedQrSrc}
+                  alt="抖音扫码关注 · 花果山大圣 (itdasheng)"
+                  className={`block object-contain transition duration-200 group-hover:scale-[1.02] ${
+                    compact
+                      ? 'h-[136px] w-[91px] rounded-lg'
+                      : 'h-[240px] w-[161px] rounded-xl'
+                  }`}
+                />
+              </button>
 
               <div
                 className={`flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/75 px-3 py-2 ${
-                  compact ? '' : 'mt-3'
+                  compact ? 'mt-2.5' : 'mt-3'
                 }`}
               >
                 <div

@@ -121,7 +121,11 @@ export function matchesOriginPattern(url: string, pattern: string): boolean {
     }
 
     const urlHost = parsedUrl.hostname.toLowerCase();
-    if (patternHost.startsWith('*.')) {
+    if (patternHost === '*') {
+      if (!urlHost) {
+        return false;
+      }
+    } else if (patternHost.startsWith('*.')) {
       const baseHost = patternHost.slice(2);
       if (!baseHost || (urlHost !== baseHost && !urlHost.endsWith(`.${baseHost}`))) {
         return false;

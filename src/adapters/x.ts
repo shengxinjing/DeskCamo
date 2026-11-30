@@ -1,7 +1,13 @@
+import {
+  isDirectPlayableVideoUrl,
+  isGifVideoUrl,
+  isRenderableImageUrl,
+} from '../core/mediaUtils';
 import type {
   PlatformAdapter,
   SiteTab,
   UnifiedComment,
+  UnifiedMediaItem,
   UnifiedPost,
 } from '../types';
 import {
@@ -925,11 +931,125 @@ function readButtonMetric(
   return parseMetricCount(el.textContent);
 }
 
-function extractMedia(
-  root: ParentNode,
-): Array<{ type: 'image' | 'video'; url: string; alt?: string }> | undefined {
-  const items: Array<{ type: 'image' | 'video'; url: string; alt?: string }> = [];
-  const seenUrls = new Set<string>();
+const BG_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
+
+function isExcludedMediaUrl(url: string): boolean {
+  if (
+    !isRenderableImageUrl(url) ||
+    url.includes('/emoji/') ||
+    url.includes('profile_images')
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.pathname.toLowerCase().endsWith('.svg')) {
+      return true;
+    }
+  } catch {
+    // data:image/ URLs are already validated by isRenderableImageUrl
+  }
+  return false;
+}
+
+function extractVideoPosterUrl(
+  container: HTMLElement,
+  videoEl: HTMLVideoElement | null,
+): string | null {
+  const posterAttr = (
+    videoEl?.getAttribute('poster') ||
+    videoEl?.poster ||
+    ''
+  ).trim();
+  if (posterAttr && !isExcludedMediaUrl(posterAttr)) {
+    return posterAttr;
+  }
+
+  const imgs = container.querySelectorAll<HTMLImageElement>('img');
+  for (const img of imgs) {
+    if (
+      img.closest(
+        '[data-testid="User-Name"], [data-testid="Tweet-User-Avatar"], svg',
+      ) !== null
+    ) {
+      continue;
+    }
+    const src = (img.getAttribute('src') || img.src || '').trim();
+    if (src && !isExcludedMediaUrl(src)) {
+      return src;
+    }
+  }
+
+  const bgElements = [
+    container,
+    ...Array.from(container.querySelectorAll<HTMLElement>('*')),
+  ];
+  for (const el of bgElements) {
+    const bgImage = el.style?.backgroundImage;
+    if (!bgImage || !bgImage.includes('url(')) {
+      continue;
+    }
+    BG_URL_RE.lastIndex = 0;
+    let match = BG_URL_RE.exec(bgImage);
+    while (match) {
+      const candidate = (match[2] ?? '').trim();
+      if (candidate && !isExcludedMediaUrl(candidate)) {
+        return candidate;
+      }
+      match = BG_URL_RE.exec(bgImage);
+    }
+  }
+
+  return null;
+}
+
+function extractPlayableVideoUrl(
+  videoEl: HTMLVideoElement | null,
+): string | null {
+  if (!videoEl) {
+    return null;
+  }
+  const candidates: Array<string | null | undefined> = [
+    videoEl.getAttribute('src'),
+    videoEl.currentSrc,
+    ...Array.from(
+      videoEl.querySelectorAll<HTMLSourceElement>('source[src]'),
+    ).map((source) => source.getAttribute('src')),
+  ];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && isDirectPlayableVideoUrl(trimmed)) {
+      return trimmed;
+    }
+  }
+  return null;
+}
+
+function hasGifMarker(container: HTMLElement): boolean {
+  if (/gif/i.test(container.getAttribute('aria-label') ?? '')) {
+    return true;
+  }
+  const labeled = container.querySelectorAll<HTMLElement>('[aria-label]');
+  for (const el of labeled) {
+    if (/gif/i.test(el.getAttribute('aria-label') ?? '')) {
+      return true;
+    }
+  }
+  const leaves = container.querySelectorAll<HTMLElement>('span, div');
+  for (const el of leaves) {
+    if (
+      el.children.length === 0 &&
+      el.textContent?.trim().toUpperCase() === 'GIF'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractMedia(root: ParentNode): UnifiedMediaItem[] | undefined {
+  const items: UnifiedMediaItem[] = [];
+  const seenImageUrls = new Set<string>();
 
   const imgs = root.querySelectorAll<HTMLImageElement>(
     '[data-testid="tweetPhoto"] img, [data-testid="article-cover-image"] img, [data-testid="card.layoutLarge.media"] img, [data-testid="card.layoutSmall.media"] img, [data-testid$="ArticleReadView"] img, [data-testid$="ArticleRichTextView"] img, [data-article-part="body"] img, [data-article-body-html] img, img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/card_img/"]',
@@ -937,22 +1057,16 @@ function extractMedia(
   for (const img of imgs) {
     if (
       img.closest(
-        '[data-testid="User-Name"], [data-testid="Tweet-User-Avatar"]',
+        '[data-testid="User-Name"], [data-testid="Tweet-User-Avatar"], [data-testid="videoPlayer"], [data-testid="videoComponent"]',
       ) !== null
     ) {
       continue;
     }
-    const url = img.getAttribute('src') || img.src || '';
-    if (
-      !url ||
-      url.startsWith('data:image/svg+xml') ||
-      url.includes('/emoji/') ||
-      url.includes('profile_images') ||
-      seenUrls.has(url)
-    ) {
+    const url = (img.getAttribute('src') || img.src || '').trim();
+    if (!url || isExcludedMediaUrl(url) || seenImageUrls.has(url)) {
       continue;
     }
-    seenUrls.add(url);
+    seenImageUrls.add(url);
     const alt = img.getAttribute('alt')?.trim();
     items.push({
       type: 'image',
@@ -961,27 +1075,103 @@ function extractMedia(
     });
   }
 
-  const videos = root.querySelectorAll<HTMLVideoElement>(
-    '[data-testid="videoPlayer"] video, video',
+  const videoComponents = Array.from(
+    root.querySelectorAll<HTMLElement>('[data-testid="videoComponent"]'),
+  ).filter(
+    (comp, _idx, all) =>
+      !all.some((other) => other !== comp && other.contains(comp)),
   );
-  for (const video of videos) {
-    const url =
-      video.getAttribute('poster') ||
-      video.getAttribute('src') ||
-      video.currentSrc ||
-      '';
-    if (!url || seenUrls.has(url)) {
+  const videoPlayers = Array.from(
+    root.querySelectorAll<HTMLElement>('[data-testid="videoPlayer"]'),
+  ).filter(
+    (player) =>
+      !videoComponents.some(
+        (comp) => comp === player || comp.contains(player),
+      ),
+  );
+  const videoContainers: HTMLElement[] = [...videoComponents, ...videoPlayers];
+  const standaloneVideos = Array.from(
+    root.querySelectorAll<HTMLVideoElement>('video'),
+  ).filter(
+    (video) =>
+      !videoContainers.some(
+        (container) => container === video || container.contains(video),
+      ),
+  );
+
+  const videoUnits: Array<{
+    container: HTMLElement;
+    video: HTMLVideoElement | null;
+  }> = [
+    ...videoContainers.map((container) => ({
+      container,
+      video: container.querySelector<HTMLVideoElement>('video'),
+    })),
+    ...standaloneVideos.map((video) => ({
+      container: video,
+      video,
+    })),
+  ];
+
+  const seenVideoKeys = new Set<string>();
+  let emittedPosterlessVideo = false;
+
+  for (const unit of videoUnits) {
+    const videoEl = unit.video;
+    const posterUrl = extractVideoPosterUrl(unit.container, videoEl);
+    const playableUrl = extractPlayableVideoUrl(videoEl);
+    const hasPlayButton =
+      unit.container.querySelector('[data-testid="playButton"]') !== null;
+
+    if (!videoEl && !posterUrl && !playableUrl && !hasPlayButton) {
       continue;
     }
-    seenUrls.add(url);
+
+    const videoKey = posterUrl || playableUrl || '';
+    if (videoKey) {
+      if (seenVideoKeys.has(videoKey)) {
+        continue;
+      }
+      seenVideoKeys.add(videoKey);
+    } else {
+      if (emittedPosterlessVideo) {
+        continue;
+      }
+      emittedPosterlessVideo = true;
+    }
+
+    const isGif =
+      isGifVideoUrl(playableUrl) ||
+      Boolean(posterUrl?.includes('tweet_video_thumb')) ||
+      hasGifMarker(unit.container);
+
+    if (posterUrl && seenImageUrls.has(posterUrl)) {
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        if (items[i]?.type === 'image' && items[i]?.url === posterUrl) {
+          items.splice(i, 1);
+        }
+      }
+      seenImageUrls.delete(posterUrl);
+    }
+
     items.push({
       type: 'video',
-      url,
-      alt: 'Video',
+      url: posterUrl ?? '',
+      alt: isGif ? 'GIF' : 'Video',
+      ...(playableUrl ? { playableUrl } : {}),
+      ...(isGif ? { isGif: true } : {}),
     });
   }
 
   return items.length > 0 ? items : undefined;
+}
+
+function mediaDedupeKey(item: UnifiedMediaItem): string {
+  return `${item.type}|${item.url}|${item.playableUrl ?? ''}`;
+}
+
+function isPosterlessVideoPlaceholder(item: UnifiedMediaItem): boolean {
+  return item.type === 'video' && !item.url && !item.playableUrl;
 }
 
 function mergeMediaItems(
@@ -994,11 +1184,48 @@ function mergeMediaItems(
   if (!base || base.length === 0) {
     return extra;
   }
-  const seen = new Set(base.map((item) => item.url));
-  const merged = [...base];
+  let merged = [...base];
+  const seen = new Set(merged.map(mediaDedupeKey));
   for (const item of extra) {
-    if (!seen.has(item.url)) {
-      seen.add(item.url);
+    if (item.type === 'video' && !isPosterlessVideoPlaceholder(item)) {
+      if (merged.some(isPosterlessVideoPlaceholder)) {
+        merged = merged.filter((m) => !isPosterlessVideoPlaceholder(m));
+        seen.delete('video||');
+      }
+
+      const matchIdx = merged.findIndex(
+        (m) =>
+          m.type === 'video' &&
+          ((item.url && m.url === item.url) ||
+            (item.playableUrl && m.playableUrl === item.playableUrl)),
+      );
+      if (matchIdx !== -1) {
+        const prev = merged[matchIdx]!;
+        const isGif = Boolean(prev.isGif || item.isGif);
+        const updated: UnifiedMediaItem = {
+          type: 'video',
+          url: prev.url || item.url,
+          alt: isGif ? 'GIF' : (prev.alt ?? item.alt),
+          ...(prev.playableUrl || item.playableUrl
+            ? { playableUrl: prev.playableUrl || item.playableUrl }
+            : {}),
+          ...(isGif ? { isGif: true } : {}),
+        };
+        seen.delete(mediaDedupeKey(prev));
+        merged[matchIdx] = updated;
+        seen.add(mediaDedupeKey(updated));
+        continue;
+      }
+    } else if (
+      isPosterlessVideoPlaceholder(item) &&
+      merged.some((m) => m.type === 'video' && !isPosterlessVideoPlaceholder(m))
+    ) {
+      continue;
+    }
+
+    const key = mediaDedupeKey(item);
+    if (!seen.has(key)) {
+      seen.add(key);
       merged.push(item);
     }
   }

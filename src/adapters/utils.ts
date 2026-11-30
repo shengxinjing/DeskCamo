@@ -331,7 +331,13 @@ function areMediaEqual(
   for (let i = 0; i < a.length; i += 1) {
     const ma = a[i]!;
     const mb = b[i]!;
-    if (ma.type !== mb.type || ma.url !== mb.url || ma.alt !== mb.alt) {
+    if (
+      ma.type !== mb.type ||
+      ma.url !== mb.url ||
+      ma.alt !== mb.alt ||
+      ma.playableUrl !== mb.playableUrl ||
+      ma.isGif !== mb.isGif
+    ) {
       return false;
     }
   }

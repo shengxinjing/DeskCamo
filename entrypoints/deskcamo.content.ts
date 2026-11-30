@@ -7,6 +7,7 @@ import {
   matchesOriginPattern,
 } from '../src/config/sites';
 import { BossKeyController } from '../src/core/bossKey';
+import { hasRawViewBypass } from '../src/core/mediaUtils';
 import { applyPreCloakIfNeeded, savePreCloakHint } from '../src/core/preCloak';
 import {
   DEFAULT_SETTINGS,
@@ -133,6 +134,9 @@ export default defineContentScript({
     let lastPagePaused = false;
     let lastRenderedActive = false;
     let activeOverride: boolean | null = null;
+    let rawBypassPath: string | null = hasRawViewBypass(window.location.href)
+      ? `${window.location.pathname}${window.location.search}`
+      : null;
     let bossActive = false;
 
     let adapter: PlatformAdapter | null = null;
@@ -153,6 +157,9 @@ export default defineContentScript({
       }
       if (activeOverride !== null) {
         return activeOverride;
+      }
+      if (rawBypassPath !== null) {
+        return false;
       }
       if (!settingsLoaded) {
         return false;
@@ -298,6 +305,12 @@ export default defineContentScript({
         return;
       }
       lastHref = window.location.href;
+      const nextPathKey = `${window.location.pathname}${window.location.search}`;
+      if (hasRawViewBypass(window.location.href)) {
+        rawBypassPath = nextPathKey;
+      } else if (rawBypassPath !== null && nextPathKey !== rawBypassPath) {
+        rawBypassPath = null;
+      }
       lastPagePaused = isPagePaused(
         currentSettings.pausedPages,
         window.location.href,
@@ -342,6 +355,7 @@ export default defineContentScript({
 
       if (message.type === 'TOGGLE_BOSS_KEY') {
         if (!isCurrentlyActive()) {
+          rawBypassPath = null;
           activeOverride = true;
         }
         bossActive = !bossActive;
@@ -359,7 +373,9 @@ export default defineContentScript({
           typeof message.active === 'boolean'
             ? message.active
             : !isCurrentlyActive();
-        if (!activeOverride) {
+        if (activeOverride) {
+          rawBypassPath = null;
+        } else {
           bossActive = false;
         }
         renderUi();

@@ -1273,4 +1273,234 @@ describe('XAdapter (Mode B dom-observer-overlay)', () => {
 
     stop();
   });
+
+  it('never leaks blob: URLs for posterless MSE videos', () => {
+    const tweet = createTweetElement({
+      id: '9601',
+      handle: '@stream_user',
+      name: 'Stream User',
+      body: 'MSE stream video without poster',
+    });
+    const comp = document.createElement('div');
+    comp.setAttribute('data-testid', 'videoComponent');
+    const player = document.createElement('div');
+    player.setAttribute('data-testid', 'videoPlayer');
+    const video = document.createElement('video');
+    video.setAttribute('src', 'blob:https://x.com/9b7f4a22-1111-4444-8888-abcdef');
+    video.pause = vi.fn();
+    player.appendChild(video);
+    comp.appendChild(player);
+    tweet.appendChild(comp);
+    mainEl.appendChild(tweet);
+
+    const adapter = new XAdapter(document, window);
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latest = posts;
+    });
+
+    expect(latest).toHaveLength(1);
+    expect(latest[0]?.media).toEqual([
+      {
+        type: 'video',
+        url: '',
+        alt: 'Video',
+      },
+    ]);
+    expect(latest[0]?.media?.[0]?.playableUrl).toBeUndefined();
+    expect(latest[0]?.media?.[0]?.url).not.toContain('blob:');
+
+    stop();
+  });
+
+  it('extracts video posters from sibling <img> and inline CSS background-image without duplicating as image items', () => {
+    const siblingPosterTweet = createTweetElement({
+      id: '9602',
+      handle: '@poster_img',
+      name: 'Poster Img',
+      body: 'Video with sibling img poster',
+    });
+    siblingPosterTweet.innerHTML += `
+      <div data-testid="tweetPhoto">
+        <div data-testid="videoComponent">
+          <div data-testid="videoPlayer">
+            <img src="https://pbs.twimg.com/ext_tw_video_thumb/sibling-poster.jpg" alt="Embedded video" />
+            <video src="blob:https://x.com/stream-1"></video>
+          </div>
+        </div>
+      </div>
+    `;
+    siblingPosterTweet.querySelector('video')!.pause = vi.fn();
+
+    const bgPosterTweet = createTweetElement({
+      id: '9603',
+      handle: '@poster_bg',
+      name: 'Poster Bg',
+      body: 'Video with CSS background-image poster',
+    });
+    const bgComp = document.createElement('div');
+    bgComp.setAttribute('data-testid', 'videoComponent');
+    const bgPlayer = document.createElement('div');
+    bgPlayer.setAttribute('data-testid', 'videoPlayer');
+    const bgOverlay = document.createElement('div');
+    bgOverlay.style.backgroundImage =
+      'url("https://pbs.twimg.com/ext_tw_video_thumb/bg-poster.jpg")';
+    const bgVideo = document.createElement('video');
+    bgVideo.setAttribute('src', 'blob:https://x.com/stream-2');
+    bgVideo.pause = vi.fn();
+    bgPlayer.append(bgOverlay, bgVideo);
+    bgComp.appendChild(bgPlayer);
+    bgPosterTweet.appendChild(bgComp);
+
+    mainEl.append(siblingPosterTweet, bgPosterTweet);
+
+    const adapter = new XAdapter(document, window);
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latest = posts;
+    });
+
+    const p1 = latest.find((p) => p.id === '9602');
+    expect(p1?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/ext_tw_video_thumb/sibling-poster.jpg',
+        alt: 'Video',
+      },
+    ]);
+
+    const p2 = latest.find((p) => p.id === '9603');
+    expect(p2?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/ext_tw_video_thumb/bg-poster.jpg',
+        alt: 'Video',
+      },
+    ]);
+
+    stop();
+  });
+
+  it('extracts X GIFs from video[src] and nested <source src> with poster, playableUrl, and isGif', () => {
+    const gifSrcTweet = createTweetElement({
+      id: '9604',
+      handle: '@gif_src',
+      name: 'Gif Src',
+      body: 'GIF via video src',
+    });
+    gifSrcTweet.innerHTML += `
+      <div data-testid="videoComponent">
+        <div data-testid="videoPlayer">
+          <video
+            poster="https://pbs.twimg.com/tweet_video_thumb/demo-src.jpg"
+            src="https://video.twimg.com/tweet_video/demo-src.mp4"
+          ></video>
+          <div><span>GIF</span></div>
+        </div>
+      </div>
+    `;
+    gifSrcTweet.querySelector('video')!.pause = vi.fn();
+
+    const gifSourceTweet = createTweetElement({
+      id: '9605',
+      handle: '@gif_source',
+      name: 'Gif Source',
+      body: 'GIF via nested source',
+    });
+    gifSourceTweet.innerHTML += `
+      <div data-testid="videoComponent">
+        <div data-testid="videoPlayer" aria-label="GIF">
+          <video poster="https://pbs.twimg.com/tweet_video_thumb/demo-source.jpg">
+            <source src="https://video.twimg.com/tweet_video/demo-source.mp4" type="video/mp4" />
+          </video>
+        </div>
+      </div>
+    `;
+    gifSourceTweet.querySelector('video')!.pause = vi.fn();
+
+    mainEl.append(gifSrcTweet, gifSourceTweet);
+
+    const adapter = new XAdapter(document, window);
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latest = posts;
+    });
+
+    expect(latest.find((p) => p.id === '9604')?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/tweet_video_thumb/demo-src.jpg',
+        alt: 'GIF',
+        playableUrl: 'https://video.twimg.com/tweet_video/demo-src.mp4',
+        isGif: true,
+      },
+    ]);
+
+    expect(latest.find((p) => p.id === '9605')?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/tweet_video_thumb/demo-source.jpg',
+        alt: 'GIF',
+        playableUrl: 'https://video.twimg.com/tweet_video/demo-source.mp4',
+        isGif: true,
+      },
+    ]);
+
+    stop();
+  });
+
+  it('merges progressive video enrichment in place without duplicating items and deduplicates sibling poster imgs', () => {
+    const tweet = createTweetElement({
+      id: '9606',
+      handle: '@progressive_gif',
+      name: 'Progressive Gif',
+      body: 'GIF loads poster first, then mp4 src later',
+    });
+    tweet.innerHTML += `
+      <div data-testid="tweetPhoto">
+        <img src="https://pbs.twimg.com/tweet_video_thumb/enrich.jpg" alt="Poster" />
+      </div>
+      <div data-testid="videoComponent">
+        <div data-testid="videoPlayer">
+          <video poster="https://pbs.twimg.com/tweet_video_thumb/enrich.jpg"></video>
+        </div>
+      </div>
+    `;
+    const videoEl = tweet.querySelector('video')!;
+    videoEl.pause = vi.fn();
+    mainEl.appendChild(tweet);
+
+    const adapter = new XAdapter(document, window);
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latest = posts;
+    });
+
+    expect(latest.find((p) => p.id === '9606')?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/tweet_video_thumb/enrich.jpg',
+        alt: 'GIF',
+        isGif: true,
+      },
+    ]);
+
+    videoEl.setAttribute(
+      'src',
+      'https://video.twimg.com/tweet_video/enrich.mp4',
+    );
+    adapter.scanNow();
+
+    expect(latest.find((p) => p.id === '9606')?.media).toEqual([
+      {
+        type: 'video',
+        url: 'https://pbs.twimg.com/tweet_video_thumb/enrich.jpg',
+        alt: 'GIF',
+        playableUrl: 'https://video.twimg.com/tweet_video/enrich.mp4',
+        isGif: true,
+      },
+    ]);
+
+    stop();
+  });
 });

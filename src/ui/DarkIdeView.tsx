@@ -28,6 +28,7 @@ import type {
   SiteTab,
   UnifiedPost,
 } from '../types';
+import { MediaAttachment } from './MediaAttachment';
 import { useInfiniteLoadMore } from './useInfiniteLoadMore';
 import { useVirtualList } from './useVirtualList';
 
@@ -363,6 +364,8 @@ const IdePostBlock = memo(function IdePostBlock({
                       url: first.url,
                       type: first.type,
                       alt: first.alt,
+                      playableUrl: first.playableUrl,
+                      isGif: first.isGif,
                       label: `${post.media?.length ?? 1} attachment(s) - release Shift to hide`,
                     });
                   }
@@ -391,13 +394,11 @@ const IdePostBlock = memo(function IdePostBlock({
                 ) : null}
                 <div className="flex flex-wrap gap-[8px]">
                   {post.media.map((m, idx) => (
-                    <img
+                    <MediaAttachment
                       key={`${post.id}-media-${idx}`}
-                      src={m.url}
-                      alt={m.alt ?? 'Attachment'}
-                      loading="lazy"
-                      decoding="async"
-                      className="max-h-[240px] rounded border border-[#3c3c3c] bg-[#141414] object-contain"
+                      media={m}
+                      theme="ide"
+                      postUrl={post.url}
                     />
                   ))}
                 </div>

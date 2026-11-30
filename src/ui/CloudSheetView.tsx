@@ -8,6 +8,7 @@ import type {
   SiteTab,
   UnifiedPost,
 } from '../types';
+import { MediaAttachment } from './MediaAttachment';
 import {
   getCachedSheetRowText,
   hasDistinctTitle,
@@ -208,6 +209,8 @@ const SheetRow = memo(function SheetRow({
                         url: first.url,
                         type: first.type,
                         alt: first.alt,
+                        playableUrl: first.playableUrl,
+                        isGif: first.isGif,
                         label: `${post.media?.length ?? 1} attachment(s)`,
                       });
                     }
@@ -238,6 +241,8 @@ const SheetRow = memo(function SheetRow({
                       url: first.url,
                       type: first.type,
                       alt: first.alt,
+                      playableUrl: first.playableUrl,
+                      isGif: first.isGif,
                       label: `${post.media?.length ?? 1} attachment(s)`,
                     });
                   }
@@ -810,40 +815,14 @@ export function CloudSheetView({
                               </button>
                             </div>
                           ) : null}
-                          {selectedPost.media.map((m, idx) => {
-                            const mediaCard = (
-                              <div className="relative overflow-hidden rounded border border-[#cbd5e1] bg-[#f1f5f9]">
-                                <img
-                                  src={m.url}
-                                  alt={m.alt ?? 'Attachment'}
-                                  loading="lazy"
-                                  decoding="async"
-                                  className="block max-h-[280px] w-full object-contain"
-                                />
-                                {m.type === 'video' ? (
-                                  <span className="absolute right-[6px] top-[6px] rounded bg-black/70 px-[5px] py-[1px] text-[9.5px] font-medium text-white">
-                                    VIDEO (MUTED)
-                                  </span>
-                                ) : null}
-                              </div>
-                            );
-
-                            if (isSafeExternalUrl(m.url)) {
-                              return (
-                                <a
-                                  key={idx}
-                                  href={m.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="block no-underline"
-                                >
-                                  {mediaCard}
-                                </a>
-                              );
-                            }
-
-                            return <div key={idx}>{mediaCard}</div>;
-                          })}
+                          {selectedPost.media.map((m, idx) => (
+                            <MediaAttachment
+                              key={`${selectedPost.id}-media-${idx}`}
+                              media={m}
+                              theme="sheet"
+                              postUrl={selectedPost.url}
+                            />
+                          ))}
                         </div>
                       ) : (
                         <button
@@ -859,6 +838,8 @@ export function CloudSheetView({
                                 url: first.url,
                                 type: first.type,
                                 alt: first.alt,
+                                playableUrl: first.playableUrl,
+                                isGif: first.isGif,
                                 label: 'Hold Shift to peek media',
                               });
                             }

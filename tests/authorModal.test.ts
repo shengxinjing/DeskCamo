@@ -118,4 +118,35 @@ describe('AuthorModal profile and brand links', () => {
       '/images/author-douyin-qr.png',
     );
   });
+
+  it('displays the Douyin QR code image directly in compact popup mode without requiring expansion', () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      act(() => {
+        root.render(
+          createElement(AuthorModal, {
+            isOpen: true,
+            onClose: vi.fn(),
+            subtitle: 'DeskCamo Popup Test',
+            compact: true,
+          }),
+        );
+      });
+
+      const qrImg = container.querySelector('img');
+      expect(qrImg).not.toBeNull();
+      expect(qrImg?.getAttribute('src')).toBe(BUNDLED_DOUYIN_QR_DATA_URL);
+      expect(container.textContent).not.toContain('展开抖音二维码');
+      expect(container.textContent).toContain('抖音扫码关注');
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
 });

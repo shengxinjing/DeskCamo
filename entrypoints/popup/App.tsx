@@ -15,6 +15,10 @@ import {
   subscribeSettings,
   updateSettings,
 } from '../../src/core/storage';
+import {
+  getAllSitePermissionStatuses,
+  isUrlOriginGranted,
+} from '../../src/core/sitePermissions';
 import type {
   CodeTemplate,
   DeskCamoSettings,
@@ -23,8 +27,6 @@ import type {
   SiteId,
   SkinMode,
 } from '../../src/types';
-
-type GrantedMap = Record<SiteId, boolean>;
 
 const TEMPLATE_OPTIONS: Array<{ value: CodeTemplate; label: string }> = [
   { value: 'ts', label: 'TS' },
@@ -48,47 +50,29 @@ const SUPPORTED_SITES_LABEL = SITE_IDS.map(
   (id) => SITE_REGISTRY[id].shortName,
 ).join(' / ');
 
-function createEmptyGrantedMap(): GrantedMap {
-  return SITE_IDS.reduce((acc, siteId) => {
-    acc[siteId] = false;
-    return acc;
-  }, {} as GrantedMap);
-}
-
-async function readGrantedSites(): Promise<GrantedMap> {
-  const perms = await chrome.permissions.getAll();
-  const grantedSet = new Set(perms.origins ?? []);
-  return SITE_IDS.reduce((acc, siteId) => {
-    acc[siteId] = SITE_REGISTRY[siteId].origins.every((origin) =>
-      grantedSet.has(origin),
-    );
-    return acc;
-  }, {} as GrantedMap);
-}
-
 export default function App() {
   const [settings, setSettings] = useState<DeskCamoSettings>(DEFAULT_SETTINGS);
-  const [grantedSites, setGrantedSites] = useState<GrantedMap>(() =>
-    createEmptyGrantedMap(),
-  );
+  const [grantedOrigins, setGrantedOrigins] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
   const [activeTabUrl, setActiveTabUrl] = useState<string | null>(null);
   const [activeSiteId, setActiveSiteId] = useState<SiteId | null>(null);
   const [tabInjected, setTabInjected] = useState(false);
   const [bossActive, setBossActive] = useState(false);
+  const [sitesExpanded, setSitesExpanded] = useState(false);
   const [bossEditorOpen, setBossEditorOpen] = useState(false);
   const [authorOpen, setAuthorOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const refreshBrowserState = useCallback(async () => {
-    const [nextSettings, nextGranted, tabs] = await Promise.all([
+  const refreshBrowserState = useCallback(async (): Promise<string[]> => {
+    const [nextSettings, perms, tabs] = await Promise.all([
       getSettings(),
-      readGrantedSites(),
+      chrome.permissions.getAll(),
       chrome.tabs.query({ active: true, currentWindow: true }),
     ]);
+    const nextOrigins = perms.origins ?? [];
     setSettings(nextSettings);
-    setGrantedSites(nextGranted);
+    setGrantedOrigins(nextOrigins);
 
     const activeTab = tabs[0];
     const tabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
@@ -112,6 +96,8 @@ export default function App() {
       setTabInjected(false);
       setBossActive(false);
     }
+
+    return nextOrigins;
   }, []);
 
   useEffect(() => {
@@ -127,64 +113,119 @@ export default function App() {
     setSettings(updated);
   };
 
-  const handleGrantSite = async (siteId: SiteId) => {
+  const siteStatuses = getAllSitePermissionStatuses(grantedOrigins);
+  const activeSiteConfig = activeSiteId ? SITE_REGISTRY[activeSiteId] : null;
+  const activeSiteStatus = activeSiteId ? siteStatuses[activeSiteId] : null;
+  const activeUrlGranted =
+    activeSiteId !== null && isUrlOriginGranted(activeTabUrl, grantedOrigins);
+  const activeSiteReady =
+    activeSiteId !== null &&
+    activeUrlGranted &&
+    settings.enabledSites[activeSiteId];
+  const pagePaused = Boolean(
+    activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl),
+  );
+  const currentPageActive = activeSiteReady && !pagePaused && tabInjected;
+
+  const isSiteOn = (siteId: SiteId): boolean =>
+    siteStatuses[siteId].hasAnyGranted && settings.enabledSites[siteId];
+
+  const totalEnabledCount = SITE_IDS.filter(isSiteOn).length;
+  const otherSiteIds = activeSiteId
+    ? SITE_IDS.filter((id) => id !== activeSiteId)
+    : [...SITE_IDS];
+  const otherEnabledCount = otherSiteIds.filter(isSiteOn).length;
+
+  const handleToggleSiteSwitch = async (siteId: SiteId) => {
+    const site = SITE_REGISTRY[siteId];
+    const status = siteStatuses[siteId];
+    const currentlyOn = isSiteOn(siteId);
+    const desiredOn = !currentlyOn;
+
+    if (desiredOn && status.missingOrigins.length > 0) {
+      // Request optional host permission synchronously inside the click gesture.
+      const granted = await chrome.permissions.request({
+        origins: status.missingOrigins,
+      });
+      if (!granted) {
+        setStatusNotice(`已取消开启 ${site.displayName}`);
+        return;
+      }
+    }
+
+    setBusy(true);
+    try {
+      const updates: Partial<DeskCamoSettings> = {
+        enabledSites: {
+          ...settings.enabledSites,
+          [siteId]: desiredOn,
+        },
+      };
+      if (
+        desiredOn &&
+        siteId === activeSiteId &&
+        activeTabUrl &&
+        isPagePaused(settings.pausedPages, activeTabUrl)
+      ) {
+        updates.pausedPages = setPagePaused(
+          settings.pausedPages,
+          activeTabUrl,
+          false,
+        );
+      }
+      await patchSettings(updates);
+      await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
+
+      if (siteId === activeSiteId && activeTabId !== null) {
+        await sendRuntimeMessage({
+          type: 'INJECT_ACTIVE_TAB',
+          tabId: activeTabId,
+          siteId,
+          active: desiredOn,
+        });
+      }
+
+      await refreshBrowserState();
+      setStatusNotice(
+        desiredOn
+          ? `已开启 ${site.displayName}`
+          : `已关闭 ${site.displayName}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompleteSiteOrigins = async (siteId: SiteId) => {
+    const site = SITE_REGISTRY[siteId];
+    const status = siteStatuses[siteId];
+    const originsToRequest =
+      status.missingOrigins.length > 0
+        ? status.missingOrigins
+        : getSiteOrigins(siteId);
+
     // Call chrome.permissions.request directly inside user click gesture.
     const granted = await chrome.permissions.request({
-      origins: getSiteOrigins(siteId),
+      origins: originsToRequest,
     });
     if (!granted) {
-      setStatusNotice(`未授予 ${SITE_REGISTRY[siteId].displayName} 访问权限`);
+      setStatusNotice(`已取消补全 ${site.displayName}`);
       return;
     }
 
     setBusy(true);
     try {
-      await patchSettings({
-        enabledSites: {
-          ...settings.enabledSites,
-          [siteId]: true,
-        },
-      });
       await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
+      if (siteId === activeSiteId && activeTabId !== null && isSiteOn(siteId)) {
+        await sendRuntimeMessage({
+          type: 'INJECT_ACTIVE_TAB',
+          tabId: activeTabId,
+          siteId,
+          active: true,
+        });
+      }
       await refreshBrowserState();
-      setStatusNotice(`已启用 ${SITE_REGISTRY[siteId].displayName}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleToggleSiteEnabled = async (siteId: SiteId) => {
-    setBusy(true);
-    try {
-      const nextEnabled = !settings.enabledSites[siteId];
-      await patchSettings({
-        enabledSites: {
-          ...settings.enabledSites,
-          [siteId]: nextEnabled,
-        },
-      });
-      await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
-      await refreshBrowserState();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRevokeSite = async (siteId: SiteId) => {
-    setBusy(true);
-    try {
-      await patchSettings({
-        enabledSites: {
-          ...settings.enabledSites,
-          [siteId]: false,
-        },
-      });
-      await chrome.permissions.remove({
-        origins: getSiteOrigins(siteId),
-      });
-      await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
-      await refreshBrowserState();
-      setStatusNotice(`已移除 ${SITE_REGISTRY[siteId].displayName} 域名权限`);
+      setStatusNotice(`已开启 ${site.displayName} 全部网址`);
     } finally {
       setBusy(false);
     }
@@ -195,20 +236,19 @@ export default function App() {
       return;
     }
 
-    const currentlyActive =
-      grantedSites[activeSiteId] &&
-      settings.enabledSites[activeSiteId] &&
-      !pagePaused &&
-      tabInjected;
-    const desiredActive = !currentlyActive;
+    const desiredActive = !currentPageActive;
 
-    if (desiredActive && !grantedSites[activeSiteId]) {
+    if (desiredActive && !activeUrlGranted) {
+      const requestOrigins =
+        activeSiteStatus && activeSiteStatus.missingOrigins.length > 0
+          ? activeSiteStatus.missingOrigins
+          : getSiteOrigins(activeSiteId);
       // Request optional host permission synchronously in the click handler.
       const granted = await chrome.permissions.request({
-        origins: getSiteOrigins(activeSiteId),
+        origins: requestOrigins,
       });
       if (!granted) {
-        setStatusNotice('需要授予当前站点权限才能应用皮肤');
+        setStatusNotice('已取消开启当前站点皮肤');
         return;
       }
     }
@@ -272,13 +312,19 @@ export default function App() {
       );
       return;
     }
-    if (!grantedSites[activeSiteId]) {
+    if (!activeUrlGranted) {
+      const requestOrigins =
+        activeSiteStatus && activeSiteStatus.missingOrigins.length > 0
+          ? activeSiteStatus.missingOrigins
+          : getSiteOrigins(activeSiteId);
       const granted = await chrome.permissions.request({
-        origins: getSiteOrigins(activeSiteId),
+        origins: requestOrigins,
       });
       if (!granted) {
         return;
       }
+      const perms = await chrome.permissions.getAll();
+      setGrantedOrigins(perms.origins ?? []);
     }
     setBusy(true);
     try {
@@ -291,20 +337,97 @@ export default function App() {
       } else if (res.error) {
         setStatusNotice(res.error);
       }
+      await refreshBrowserState();
     } finally {
       setBusy(false);
     }
   };
 
-  const activeSiteConfig = activeSiteId ? SITE_REGISTRY[activeSiteId] : null;
-  const activeSiteReady =
-    activeSiteId !== null &&
-    grantedSites[activeSiteId] &&
-    settings.enabledSites[activeSiteId];
-  const pagePaused = Boolean(
-    activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl),
-  );
-  const currentPageActive = activeSiteReady && !pagePaused && tabInjected;
+  const renderSiteRow = (siteId: SiteId, isPinned: boolean) => {
+    const site = SITE_REGISTRY[siteId];
+    const status = siteStatuses[siteId];
+    const siteOn = isSiteOn(siteId);
+    const isPartialOn = siteOn && status.state === 'partial';
+    const dotClass = isPartialOn
+      ? 'bg-amber-400'
+      : siteOn
+        ? 'bg-emerald-400'
+        : 'bg-slate-600';
+
+    return (
+      <div
+        key={siteId}
+        className={`flex items-center justify-between gap-2 text-xs py-1.5 px-2 rounded border ${
+          isPinned
+            ? 'border-sky-500/40 bg-sky-950/20'
+            : 'bg-slate-950/60 border-slate-800/70'
+        }`}
+      >
+        <div className="min-w-0 flex items-center gap-2">
+          <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${dotClass}`} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-medium text-slate-200 truncate">
+                {site.displayName}
+              </span>
+              {isPinned && (
+                <span className="shrink-0 px-1 py-px rounded text-[9px] font-medium bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                  当前
+                </span>
+              )}
+            </div>
+            <div
+              className={`text-[10px] truncate ${
+                isPartialOn ? 'text-amber-300/90' : 'text-slate-500'
+              }`}
+            >
+              {isPartialOn
+                ? `${site.hostLabel} · 部分网址生效 (${status.grantedOrigins.length}/${site.origins.length})`
+                : site.hostLabel}
+            </div>
+          </div>
+        </div>
+
+        <div className="shrink-0 flex items-center gap-1.5">
+          {isPartialOn && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleCompleteSiteOrigins(siteId)}
+              className="px-1.5 py-0.5 rounded bg-sky-600/90 hover:bg-sky-500 text-white text-[10px] disabled:opacity-50"
+            >
+              补全
+            </button>
+          )}
+          <span
+            className={`text-[11px] ${
+              siteOn ? 'text-emerald-300' : 'text-slate-500'
+            }`}
+          >
+            {siteOn ? '开启' : '关闭'}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={siteOn}
+            aria-label={`${site.displayName} 开关`}
+            disabled={busy}
+            onClick={() => void handleToggleSiteSwitch(siteId)}
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors focus:outline-none focus:ring-1 focus:ring-sky-400 disabled:opacity-50 cursor-pointer ${
+              siteOn ? 'bg-emerald-500' : 'bg-slate-700'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                siteOn ? 'translate-x-4' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="w-[340px] bg-slate-950 text-slate-100 p-3.5 space-y-3 select-none">
@@ -348,8 +471,8 @@ export default function App() {
 
       {/* Current Tab Quick Action */}
       <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <div className="text-xs font-medium text-slate-200">
               {activeSiteConfig
                 ? `当前站点: ${activeSiteConfig.displayName}`
@@ -357,7 +480,9 @@ export default function App() {
             </div>
             <div
               className={`text-[11px] ${
-                activeSiteConfig && pagePaused
+                activeSiteConfig &&
+                (pagePaused ||
+                  (!activeUrlGranted && activeSiteStatus?.state === 'partial'))
                   ? 'text-amber-300/90'
                   : 'text-slate-400'
               }`}
@@ -365,9 +490,11 @@ export default function App() {
               {activeSiteConfig
                 ? pagePaused
                   ? '当前页已暂停 · 刷新保持原样'
-                  : activeSiteConfig.mode === 'css-skin'
-                    ? '纯 CSS 换皮 · 保留原生交互'
-                    : 'DOM Observer + Shadow DOM 隔离'
+                  : !activeUrlGranted && activeSiteStatus?.state === 'partial'
+                    ? '当前网址待开启 · 点击右侧启用'
+                    : currentPageActive
+                      ? '伪装皮肤已生效 · Alt+V 切工作屏'
+                      : '点击右侧一键开启伪装皮肤'
                 : `支持站点: ${SUPPORTED_SITES_LABEL}`}
             </div>
           </div>
@@ -377,19 +504,17 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={() => void handleQuickActionCurrentTab()}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 currentPageActive
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                   : 'bg-sky-600 hover:bg-sky-500 text-white'
               } disabled:opacity-50`}
             >
-              {!grantedSites[activeSiteConfig.id]
-                ? '授权并启用'
-                : currentPageActive
-                  ? '暂停当前页'
-                  : pagePaused
-                    ? '恢复当前页'
-                    : '立即启用'}
+              {currentPageActive
+                ? '暂停当前页'
+                : pagePaused
+                  ? '恢复当前页'
+                  : '开启皮肤'}
             </button>
           )}
         </div>
@@ -515,80 +640,42 @@ export default function App() {
         </div>
       </section>
 
-      {/* Supported Sites Permissions */}
+      {/* Supported Sites */}
       <section className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-          按需站点权限 Site Permissions
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+            支持站点 Sites
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 text-[10px] text-slate-400">
+            <span>
+              已开启 {totalEnabledCount}/{SITE_IDS.length}
+            </span>
+          </div>
         </div>
-        <div className="space-y-1.5">
-          {SITE_IDS.map((siteId) => {
-            const site = SITE_REGISTRY[siteId];
-            const granted = grantedSites[siteId];
-            const enabled = settings.enabledSites[siteId];
-            return (
-              <div
-                key={siteId}
-                className="flex items-center justify-between text-xs py-1 px-2 rounded bg-slate-950/60 border border-slate-800/70"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      granted && enabled
-                        ? 'bg-emerald-400'
-                        : granted
-                          ? 'bg-amber-400'
-                          : 'bg-slate-600'
-                    }`}
-                  />
-                  <div>
-                    <span className="font-medium text-slate-200">
-                      {site.displayName}
-                    </span>{' '}
-                    <span className="text-[11px] text-slate-500">
-                      {site.hostLabel}
-                    </span>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-1">
-                  {!granted ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleGrantSite(siteId)}
-                      className="px-2 py-0.5 rounded bg-sky-600/90 hover:bg-sky-500 text-white text-[11px]"
-                    >
-                      授权
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleToggleSiteEnabled(siteId)}
-                        className={`px-1.5 py-0.5 rounded text-[11px] border ${
-                          enabled
-                            ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
-                            : 'border-slate-700 bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {enabled ? '已开启' : '已暂停'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleRevokeSite(siteId)}
-                        className="px-1.5 py-0.5 rounded text-[11px] border border-slate-800 text-slate-400 hover:text-rose-300 hover:border-rose-800"
-                      >
-                        撤销
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {activeSiteId !== null && renderSiteRow(activeSiteId, true)}
+
+        <button
+          type="button"
+          aria-expanded={sitesExpanded}
+          onClick={() => setSitesExpanded((prev) => !prev)}
+          className="w-full flex items-center justify-between text-xs text-slate-300 hover:text-slate-100 py-1 px-1.5 rounded bg-slate-950/40 border border-slate-800/60 transition-colors"
+        >
+          <span className="truncate">
+            {activeSiteId !== null
+              ? `其他站点 (${otherSiteIds.length}) · 已开启 ${otherEnabledCount}/${otherSiteIds.length}`
+              : `全部站点 (${SITE_IDS.length}) · 已开启 ${totalEnabledCount}/${SITE_IDS.length}`}
+          </span>
+          <span className="shrink-0 text-[11px] text-slate-500 ml-2">
+            {sitesExpanded ? '收起' : '展开'}
+          </span>
+        </button>
+
+        {sitesExpanded && (
+          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+            {otherSiteIds.map((siteId) => renderSiteRow(siteId, false))}
+          </div>
+        )}
       </section>
 
       {/* Collapsible Custom Boss Screen */}
