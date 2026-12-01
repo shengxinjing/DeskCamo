@@ -107,6 +107,48 @@ const ARTICLE_CONTAINER_SELECTOR = [
   '[class*="article__bd"]:not([class*="article__bd__"])',
 ].join(', ');
 
+const XUEQIU_COMMENT_CONTAINER_SELECTOR =
+  '[class*="comment__list"], [class*="timeline__item__comment"], [class*="comment__item"]';
+
+const XUEQIU_TAB_CONTAINER_SELECTOR = [
+  '[class*="home__timeline__tabs"]',
+  '[class*="timeline__tab"]',
+  '[class*="AnonymousHome"]',
+  '[class*="status-tab"]',
+  '[class*="stock__timeline"]',
+  '[class*="stock-timeline"]',
+  '[class*="status__tabs"]',
+  '[class*="search__tabs"]',
+  '[class*="profiles__timeline"]',
+].join(', ');
+
+const XUEQIU_FEED_CONTAINER_SELECTOR = [
+  '[class*="home__timeline"]',
+  '[class*="timeline-live"]',
+  '[class*="timeline__list"]',
+  '[class*="stock__timeline"]',
+  '[class*="profiles__timeline"]',
+].join(', ');
+
+const XUEQIU_RELEVANT_NODE_SELECTOR = [
+  FEED_CARD_SELECTOR,
+  ARTICLE_CONTAINER_SELECTOR,
+  XUEQIU_COMMENT_CONTAINER_SELECTOR,
+  XUEQIU_TAB_CONTAINER_SELECTOR,
+  XUEQIU_FEED_CONTAINER_SELECTOR,
+].join(', ');
+
+interface CachedXueqiuCard {
+  id: string;
+  post: UnifiedPost;
+  tabKey: string;
+  routeKey: string;
+  liked: boolean;
+  bookmarked: boolean;
+  expandable: boolean;
+  expanded: boolean;
+}
+
 const ACTIVE_TAB_CLASS_RE =
   /(?:^|[\s_-])(?:active|router-link-exact-active|current|selected)(?:$|[\s_-])/i;
 const AD_CLASS_RE =
@@ -667,6 +709,12 @@ export class XueqiuAdapter implements PlatformAdapter {
   private posts: UnifiedPost[] = [];
   private postsById = new Map<string, UnifiedPost>();
   private liveCards = new Map<string, HTMLElement>();
+  private cardCache = new WeakMap<HTMLElement, CachedXueqiuCard>();
+  private adCardCache = new WeakMap<HTMLElement, boolean>();
+  private dirtyCards = new Set<HTMLElement>();
+  private dirtyAll = true;
+  private lastRouteKey: string | null = null;
+  private lastScannedTabKey: string | null = null;
   private likedState = new Map<string, boolean>();
   private bookmarkedState = new Map<string, boolean>();
   private expandableState = new Map<string, boolean>();
@@ -693,7 +741,7 @@ export class XueqiuAdapter implements PlatformAdapter {
     this.doc = doc;
     this.win = win;
     this.scanRunner = createThrottledRunner(
-      () => this.scanNow(),
+      () => this.performScan(false),
       SCAN_THROTTLE_MS,
     );
     this.getTabs();
@@ -899,7 +947,7 @@ export class XueqiuAdapter implements PlatformAdapter {
       targetEl.click();
       this.notifyTabListeners();
       this.emitPostsIfChanged();
-      this.scheduleRescans([120, 420]);
+      this.scheduleRescans([120, 420], { full: true });
       return;
     }
 
@@ -925,7 +973,7 @@ export class XueqiuAdapter implements PlatformAdapter {
       fallbackEl.click();
       this.notifyTabListeners();
       this.emitPostsIfChanged();
-      this.scheduleRescans([120, 420]);
+      this.scheduleRescans([120, 420], { full: true });
       return;
     }
 
@@ -940,7 +988,7 @@ export class XueqiuAdapter implements PlatformAdapter {
       this.resetFeedStateForTabSwitch();
       this.notifyTabListeners();
       this.emitPostsIfChanged();
-      this.scheduleRescans([120, 420]);
+      this.scheduleRescans([120, 420], { full: true });
     }
   }
 
@@ -961,6 +1009,7 @@ export class XueqiuAdapter implements PlatformAdapter {
       if (this.mediaMode === 'collapsed') {
         this.videoGuard.muteAndPause(this.doc);
       }
+      this.dirtyAll = true;
       this.scheduleScan();
     }
   }
@@ -981,6 +1030,9 @@ export class XueqiuAdapter implements PlatformAdapter {
           if (this.paused || isDeskCamoOnlyMutation(records)) {
             return;
           }
+          if (!this.markRelevantMutations(records)) {
+            return;
+          }
           this.scheduleScan();
         });
         this.observer.observe(root, {
@@ -999,6 +1051,7 @@ export class XueqiuAdapter implements PlatformAdapter {
         this.observer = null;
       }
       this.videoGuard.restoreAll();
+      this.resetIncrementalCache();
       this.liveCards.clear();
       this.onUpdateCb = null;
       this.lastEmittedTabKey = null;
@@ -1025,7 +1078,7 @@ export class XueqiuAdapter implements PlatformAdapter {
     if (loadMoreBtn) {
       loadMoreBtn.click();
       this.scheduleScan();
-      this.scheduleRescans([200, 500]);
+      this.scheduleRescans([250, 550], { throttled: true });
       return;
     }
 
@@ -1087,7 +1140,8 @@ export class XueqiuAdapter implements PlatformAdapter {
       return false;
     }
     btn.click();
-    this.scheduleRescans([80, 260, 600]);
+    this.markCardDirty(card);
+    this.scheduleRescans([80, 260, 600], { card: card ?? undefined });
     return true;
   }
 
@@ -1098,7 +1152,8 @@ export class XueqiuAdapter implements PlatformAdapter {
       return false;
     }
     btn.click();
-    this.scheduleRescans([80, 260, 600]);
+    this.markCardDirty(card);
+    this.scheduleRescans([80, 260, 600], { card: card ?? undefined });
     return true;
   }
 
@@ -1106,6 +1161,7 @@ export class XueqiuAdapter implements PlatformAdapter {
     const card = this.findLiveCard(postId);
     const post = this.postsById.get(postId);
     if (!card) {
+      this.dirtyAll = true;
       this.scheduleScan();
       return;
     }
@@ -1119,7 +1175,8 @@ export class XueqiuAdapter implements PlatformAdapter {
         commentBtn.click();
       }
     }
-    this.scheduleRescans([150, 450, 900]);
+    this.markCardDirty(card);
+    this.scheduleRescans([150, 450, 900], { card });
   }
 
   triggerAction(postId: string, action: 'like' | 'bookmark' | 'open'): void {
@@ -1163,7 +1220,8 @@ export class XueqiuAdapter implements PlatformAdapter {
         );
         this.emitPostsIfChanged();
       }
-      this.scheduleRescans([80, 260]);
+      this.markCardDirty(card);
+      this.scheduleRescans([80, 260], { card: card ?? undefined });
       return;
     }
 
@@ -1191,7 +1249,8 @@ export class XueqiuAdapter implements PlatformAdapter {
         );
         this.emitPostsIfChanged();
       }
-      this.scheduleRescans([80, 260]);
+      this.markCardDirty(card);
+      this.scheduleRescans([80, 260], { card: card ?? undefined });
       return;
     }
 
@@ -1223,6 +1282,10 @@ export class XueqiuAdapter implements PlatformAdapter {
   }
 
   scanNow(): void {
+    this.performScan(true);
+  }
+
+  private performScan(forceFull: boolean): void {
     this.scanRunner.markRun();
     if (!this.paused && this.mediaMode === 'collapsed') {
       this.videoGuard.muteAndPause(this.doc);
@@ -1239,7 +1302,18 @@ export class XueqiuAdapter implements PlatformAdapter {
     }
 
     const route = this.parseRoute();
-    const parsedEntries: Array<{ el: HTMLElement; post: UnifiedPost }> = [];
+    const routeKey = this.getRouteKey(route);
+    const fullReparse =
+      forceFull ||
+      this.dirtyAll ||
+      this.lastRouteKey !== routeKey ||
+      this.lastScannedTabKey !== this.activeTabKey;
+
+    const parsedEntries: Array<{
+      el: HTMLElement;
+      post: UnifiedPost;
+      fromCache: boolean;
+    }> = [];
     const seenIds = new Set<string>();
     this.liveCards.clear();
 
@@ -1248,27 +1322,70 @@ export class XueqiuAdapter implements PlatformAdapter {
       if (detail) {
         seenIds.add(detail.post.id);
         this.liveCards.set(detail.post.id, detail.el);
-        parsedEntries.push(detail);
+        parsedEntries.push({ ...detail, fromCache: false });
       }
     } else {
-      const cards = this.queryFeedCards();
+      const cards = this.queryFeedCards(fullReparse);
       cards.forEach((card, index) => {
+        const cached =
+          !fullReparse && !this.dirtyCards.has(card)
+            ? this.cardCache.get(card)
+            : undefined;
+        if (
+          cached &&
+          cached.tabKey === this.activeTabKey &&
+          cached.routeKey === routeKey
+        ) {
+          if (seenIds.has(cached.id)) {
+            return;
+          }
+          seenIds.add(cached.id);
+          this.liveCards.set(cached.id, card);
+          this.likedState.set(cached.id, cached.liked);
+          this.bookmarkedState.set(cached.id, cached.bookmarked);
+          this.expandableState.set(cached.id, cached.expandable);
+          this.expandedState.set(cached.id, cached.expanded);
+          parsedEntries.push({ el: card, post: cached.post, fromCache: true });
+          return;
+        }
+
         const parsed = this.parseTimelineCard(card, index, route);
         if (!parsed || seenIds.has(parsed.id)) {
           return;
         }
         seenIds.add(parsed.id);
         this.liveCards.set(parsed.id, card);
-        parsedEntries.push({ el: card, post: parsed });
+        parsedEntries.push({ el: card, post: parsed, fromCache: false });
       });
     }
 
     const nextPosts: UnifiedPost[] = [];
     const nextMap = new Map<string, UnifiedPost>();
-    for (const { post: parsed } of parsedEntries) {
+    for (const { el, post: parsed, fromCache } of parsedEntries) {
       const existing = this.postsById.get(parsed.id);
-      const finalPost =
-        existing && arePostsEqual(existing, parsed) ? existing : parsed;
+      const finalPost = fromCache
+        ? parsed
+        : existing && arePostsEqual(existing, parsed)
+          ? existing
+          : parsed;
+      if (!fromCache && route.kind !== 'article') {
+        this.cardCache.set(el, {
+          id: finalPost.id,
+          post: finalPost,
+          tabKey: this.activeTabKey,
+          routeKey,
+          liked: this.likedState.get(finalPost.id) ?? Boolean(finalPost.liked),
+          bookmarked:
+            this.bookmarkedState.get(finalPost.id) ??
+            Boolean(finalPost.bookmarked),
+          expandable:
+            this.expandableState.get(finalPost.id) ??
+            Boolean(finalPost.canExpand),
+          expanded:
+            this.expandedState.get(finalPost.id) ??
+            Boolean(finalPost.isExpanded),
+        });
+      }
       nextMap.set(finalPost.id, finalPost);
       nextPosts.push(finalPost);
     }
@@ -1294,6 +1411,10 @@ export class XueqiuAdapter implements PlatformAdapter {
       }
     }
 
+    this.dirtyAll = false;
+    this.dirtyCards.clear();
+    this.lastRouteKey = routeKey;
+    this.lastScannedTabKey = this.activeTabKey;
     this.posts = nextPosts;
     this.postsById = nextMap;
     this.emitPostsIfChanged();
@@ -1319,8 +1440,133 @@ export class XueqiuAdapter implements PlatformAdapter {
     }
   }
 
+  private resetIncrementalCache(): void {
+    this.cardCache = new WeakMap();
+    this.adCardCache = new WeakMap();
+    this.dirtyCards.clear();
+    this.dirtyAll = true;
+    this.lastRouteKey = null;
+    this.lastScannedTabKey = null;
+  }
+
+  private markCardDirty(card: HTMLElement | null | undefined): void {
+    if (card) {
+      this.dirtyCards.add(card);
+      this.adCardCache.delete(card);
+    }
+  }
+
+  private getRouteKey(route: RouteInfo): string {
+    switch (route.kind) {
+      case 'article':
+        return `article:${route.userId}:${route.statusId}`;
+      case 'stock':
+        return `stock:${route.symbol}`;
+      case 'profile':
+        return `profile:${route.userId}`;
+      case 'search':
+        return `search:${route.query}`;
+      default:
+        return 'home';
+    }
+  }
+
+  private markRelevantMutations(records: MutationRecord[]): boolean {
+    let relevant = false;
+
+    for (const record of records) {
+      const targetEl =
+        record.target.nodeType === 1
+          ? (record.target as HTMLElement)
+          : record.target.parentElement;
+      if (targetEl && targetEl.closest('#deskcamo-root') !== null) {
+        continue;
+      }
+
+      let owningCard: HTMLElement | null = null;
+      if (targetEl) {
+        owningCard = targetEl.closest<HTMLElement>(FEED_CARD_SELECTOR);
+        if (owningCard) {
+          this.markCardDirty(owningCard);
+          relevant = true;
+        }
+        if (targetEl.closest(ARTICLE_CONTAINER_SELECTOR) !== null) {
+          this.dirtyAll = true;
+          relevant = true;
+        }
+        if (
+          !owningCard &&
+          targetEl.closest(XUEQIU_COMMENT_CONTAINER_SELECTOR) !== null
+        ) {
+          this.dirtyAll = true;
+          relevant = true;
+        }
+        if (targetEl.closest(XUEQIU_TAB_CONTAINER_SELECTOR) !== null) {
+          relevant = true;
+        }
+      }
+
+      const inspectNodes = (nodes: NodeList) => {
+        for (const node of Array.from(nodes)) {
+          if (node.nodeType !== 1) {
+            continue;
+          }
+          const el = node as HTMLElement;
+          if (el.id === 'deskcamo-root' || el.closest('#deskcamo-root') !== null) {
+            continue;
+          }
+          if (el.matches(FEED_CARD_SELECTOR)) {
+            if (el.isConnected) {
+              this.markCardDirty(el);
+            }
+            relevant = true;
+            continue;
+          }
+          if (el.matches(ARTICLE_CONTAINER_SELECTOR)) {
+            this.dirtyAll = true;
+            relevant = true;
+            continue;
+          }
+          if (el.matches(XUEQIU_COMMENT_CONTAINER_SELECTOR)) {
+            if (!owningCard) {
+              this.dirtyAll = true;
+            }
+            relevant = true;
+            continue;
+          }
+          if (el.matches(XUEQIU_TAB_CONTAINER_SELECTOR)) {
+            relevant = true;
+            continue;
+          }
+          if (
+            el.matches(XUEQIU_FEED_CONTAINER_SELECTOR) ||
+            el.querySelector(XUEQIU_RELEVANT_NODE_SELECTOR) !== null
+          ) {
+            if (el.isConnected) {
+              for (const card of Array.from(
+                el.querySelectorAll<HTMLElement>(FEED_CARD_SELECTOR),
+              )) {
+                this.markCardDirty(card);
+              }
+              if (el.querySelector(ARTICLE_CONTAINER_SELECTOR) !== null) {
+                this.dirtyAll = true;
+              }
+            }
+            relevant = true;
+          }
+        }
+      };
+
+      inspectNodes(record.addedNodes);
+      inspectNodes(record.removedNodes);
+    }
+
+    return relevant;
+  }
+
   private resetFeedStateForTabSwitch(): void {
     this.clearFollowUpScans();
+    this.resetIncrementalCache();
     this.posts = [];
     this.postsById = new Map();
     this.liveCards.clear();
@@ -1338,7 +1584,10 @@ export class XueqiuAdapter implements PlatformAdapter {
     this.scanRunner.schedule();
   }
 
-  private scheduleRescans(delays: number[]): void {
+  private scheduleRescans(
+    delays: number[],
+    options?: { card?: HTMLElement; full?: boolean; throttled?: boolean },
+  ): void {
     if (this.paused) {
       return;
     }
@@ -1346,7 +1595,17 @@ export class XueqiuAdapter implements PlatformAdapter {
       const timer = setTimeout(() => {
         this.followUpTimers.delete(timer);
         if (!this.paused) {
-          this.scanNow();
+          if (options?.card) {
+            this.markCardDirty(options.card);
+          }
+          if (options?.full) {
+            this.dirtyAll = true;
+          }
+          if (options?.throttled) {
+            this.scheduleScan();
+          } else {
+            this.performScan(false);
+          }
         }
       }, delay);
       this.followUpTimers.add(timer);
@@ -1479,7 +1738,7 @@ export class XueqiuAdapter implements PlatformAdapter {
     );
   }
 
-  private queryFeedCards(): HTMLElement[] {
+  private queryFeedCards(forceFull = false): HTMLElement[] {
     const rawCards = Array.from(
       this.doc.querySelectorAll<HTMLElement>(FEED_CARD_SELECTOR),
     );
@@ -1502,11 +1761,23 @@ export class XueqiuAdapter implements PlatformAdapter {
         }
         parent = parent.parentElement;
       }
-      return !this.isAdCard(card);
+      return !this.isAdCard(card, forceFull);
     });
   }
 
-  private isAdCard(card: HTMLElement): boolean {
+  private isAdCard(card: HTMLElement, forceFull = false): boolean {
+    if (!forceFull && !this.dirtyCards.has(card)) {
+      const cached = this.adCardCache.get(card);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+    const result = this.computeIsAdCard(card);
+    this.adCardCache.set(card, result);
+    return result;
+  }
+
+  private computeIsAdCard(card: HTMLElement): boolean {
     if (AD_CLASS_RE.test(card.className ?? '')) {
       return true;
     }

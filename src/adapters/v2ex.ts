@@ -63,6 +63,7 @@ const CANONICAL_QUICK_TABS: SiteTab[] = [
 ];
 
 const TOPIC_ROW_SELECTOR = '#Main .box .cell.item, #TopicsNode .cell';
+const V2EX_RELEVANT_SELECTOR = '#Main, #TopicsNode, #Tabs, .cell.item';
 const TOPIC_LINK_SELECTOR =
   '.item_title a.topic-link, .item_title a[href*="/t/"], a.topic-link';
 const BLOCK_TAGS = new Set([
@@ -512,6 +513,9 @@ export class V2exAdapter implements PlatformAdapter {
           if (this.paused || isDeskCamoOnlyMutation(records)) {
             return;
           }
+          if (!this.hasRelevantMutation(records)) {
+            return;
+          }
           this.scheduleScan();
         });
         this.observer.observe(root, {
@@ -778,6 +782,45 @@ export class V2exAdapter implements PlatformAdapter {
     this.posts = nextPosts;
     this.postsById = nextMap;
     this.emitPostsIfChanged();
+  }
+
+  private hasRelevantMutation(records: MutationRecord[]): boolean {
+    for (const record of records) {
+      const targetEl =
+        record.target.nodeType === 1
+          ? (record.target as HTMLElement)
+          : record.target.parentElement;
+      if (targetEl && targetEl.closest('#deskcamo-root') !== null) {
+        continue;
+      }
+      if (targetEl && targetEl.closest(V2EX_RELEVANT_SELECTOR) !== null) {
+        return true;
+      }
+
+      const checkNodes = (nodes: NodeList): boolean => {
+        for (const node of Array.from(nodes)) {
+          if (node.nodeType !== 1) {
+            continue;
+          }
+          const el = node as HTMLElement;
+          if (el.id === 'deskcamo-root' || el.closest('#deskcamo-root') !== null) {
+            continue;
+          }
+          if (
+            el.matches(V2EX_RELEVANT_SELECTOR) ||
+            el.querySelector(V2EX_RELEVANT_SELECTOR) !== null
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      if (checkNodes(record.addedNodes) || checkNodes(record.removedNodes)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private scheduleScan(): void {

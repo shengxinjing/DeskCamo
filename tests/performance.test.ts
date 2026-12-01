@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RedditAdapter } from '../src/adapters/reddit';
+import { V2exAdapter } from '../src/adapters/v2ex';
 import { XAdapter } from '../src/adapters/x';
+import { XueqiuAdapter } from '../src/adapters/xueqiu';
 import { getCachedPostCodeLines } from '../src/core/codeTemplates';
 import type { MediaPeekInfo, UnifiedPost } from '../src/types';
 import { createMediaPeekStore } from '../src/ui/MediaPeekPreview';
@@ -243,5 +246,214 @@ describe('Phase 2 performance regressions', () => {
     unsubscribe();
     store.set(sampleA);
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores unrelated mutations and incrementally caches unchanged Reddit feed cards', async () => {
+    vi.useFakeTimers();
+    const feed = document.createElement('shreddit-feed');
+    const makeRedditCard = (idx: number) => {
+      const card = document.createElement('shreddit-post');
+      card.setAttribute('id', `t3_perf_${idx}`);
+      card.setAttribute('post-title', `Reddit Post ${idx}`);
+      card.setAttribute('author', `redditor_${idx}`);
+      card.setAttribute('subreddit-prefixed-name', 'r/typescript');
+      card.setAttribute('permalink', `/r/typescript/comments/perf_${idx}/post/`);
+      card.setAttribute('score', String(10 + idx));
+      card.setAttribute('comment-count', String(idx % 20));
+      const body = document.createElement('div');
+      body.setAttribute('slot', 'text-body');
+      body.innerHTML = `<p>Body copy for Reddit item ${idx}.</p>`;
+      card.appendChild(body);
+      return card;
+    };
+
+    for (let i = 0; i < 120; i += 1) {
+      feed.appendChild(makeRedditCard(i));
+    }
+    document.body.appendChild(feed);
+
+    const adapter = new RedditAdapter(document, window);
+    const parseSpy = vi.spyOn(
+      adapter as unknown as { parseShredditCard: (...args: unknown[]) => unknown },
+      'parseShredditCard',
+    );
+    let latestPosts: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latestPosts = posts;
+    });
+
+    expect(latestPosts).toHaveLength(120);
+    expect(parseSpy).toHaveBeenCalledTimes(120);
+    const initialSnapshot = [...latestPosts];
+    parseSpy.mockClear();
+
+    // Unrelated sidebar mutation outside shreddit-feed/shreddit-post triggers zero scans.
+    const sidebar = document.createElement('aside');
+    sidebar.className = 'sidebar-promo';
+    sidebar.innerHTML = '<div><span>Live users: 999</span></div>';
+    document.body.appendChild(sidebar);
+    await Promise.resolve();
+    vi.advanceTimersByTime(600);
+    expect(parseSpy).toHaveBeenCalledTimes(0);
+
+    // Appending 1 new post parses only that 1 new card and reuses all 120 cached posts.
+    feed.appendChild(makeRedditCard(120));
+    await Promise.resolve();
+    vi.advanceTimersByTime(600);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(latestPosts).toHaveLength(121);
+    expect(
+      initialSnapshot.every((post, idx) => post === latestPosts[idx]),
+    ).toBe(true);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('ignores unrelated mutations and incrementally caches Xueqiu cards and ad checks across loadMore', async () => {
+    vi.useFakeTimers();
+    const list = document.createElement('div');
+    list.className = 'style_home__timeline_list';
+    const makeXueqiuCard = (idx: number) => {
+      const card = document.createElement('article');
+      card.className = 'style_timeline__item_perf';
+      card.innerHTML = `
+        <div class="style_timeline__item__info_i1">
+          <a class="style_user-name_u1">投资者${idx}</a>
+          <a class="style_date-and-source_ds1" data-id="${900000 + idx}" href="/100/${900000 + idx}">10分钟前</a>
+        </div>
+        <div class="style_timeline__item__content_c1">
+          <div class="style_content--description_cd1">雪球长列表性能回归验证内容 ${idx}</div>
+        </div>
+      `;
+      return card;
+    };
+
+    for (let i = 0; i < 120; i += 1) {
+      list.appendChild(makeXueqiuCard(i));
+    }
+    const loadMoreBtn = document.createElement('button');
+    loadMoreBtn.className = 'style_load-more_lm1';
+    loadMoreBtn.textContent = '加载更多';
+    loadMoreBtn.addEventListener('click', () => {
+      list.appendChild(makeXueqiuCard(120));
+    });
+    document.body.append(list, loadMoreBtn);
+
+    const adapter = new XueqiuAdapter(document, window);
+    const parseSpy = vi.spyOn(
+      adapter as unknown as { parseTimelineCard: (...args: unknown[]) => unknown },
+      'parseTimelineCard',
+    );
+    const adSpy = vi.spyOn(
+      adapter as unknown as { computeIsAdCard: (...args: unknown[]) => unknown },
+      'computeIsAdCard',
+    );
+    let latestPosts: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latestPosts = posts;
+    });
+
+    expect(latestPosts).toHaveLength(120);
+    expect(parseSpy).toHaveBeenCalledTimes(120);
+    expect(adSpy).toHaveBeenCalledTimes(120);
+    const initialSnapshot = [...latestPosts];
+    parseSpy.mockClear();
+    adSpy.mockClear();
+
+    // Unrelated ticker mutation outside feed triggers zero parses or ad checks.
+    const ticker = document.createElement('div');
+    ticker.className = 'market-ticker-banner';
+    ticker.textContent = 'SH000001 +0.42%';
+    document.body.appendChild(ticker);
+    await Promise.resolve();
+    vi.advanceTimersByTime(600);
+    expect(parseSpy).toHaveBeenCalledTimes(0);
+    expect(adSpy).toHaveBeenCalledTimes(0);
+
+    // loadMore appends 1 card and runs follow-ups without reparsing the 120 cached cards.
+    adapter.loadMore();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1000);
+    expect(latestPosts).toHaveLength(121);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(adSpy).toHaveBeenCalledTimes(1);
+    expect(
+      initialSnapshot.every((post, idx) => post === latestPosts[idx]),
+    ).toBe(true);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('ignores unrelated sidebar mutations on V2EX pages', async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `
+      <div id="Main">
+        <div class="box">
+          <div class="cell item">
+            <span class="item_title"><a class="topic-link" href="/t/1001">V2EX Perf Topic</a></span>
+            <span class="topic_info"><strong><a>alice</a></strong></span>
+          </div>
+        </div>
+      </div>
+      <div id="Rightbar"></div>
+    `;
+
+    const adapter = new V2exAdapter(document, window);
+    const parseSpy = vi.spyOn(
+      adapter as unknown as { parseTopicRow: (...args: unknown[]) => unknown },
+      'parseTopicRow',
+    );
+    const stop = adapter.start(() => {});
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    parseSpy.mockClear();
+
+    const rightbar = document.getElementById('Rightbar')!;
+    const adWidget = document.createElement('div');
+    adWidget.className = 'box';
+    adWidget.textContent = 'Sidebar update';
+    rightbar.appendChild(adWidget);
+    await Promise.resolve();
+    vi.advanceTimersByTime(600);
+    expect(parseSpy).toHaveBeenCalledTimes(0);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('keeps X adapter action-state maps bounded by actual posts and excludes detail replies', () => {
+    window.history.replaceState({}, '', '/user0/status/1000000');
+
+    const frag = document.createDocumentFragment();
+    frag.appendChild(createTweetNode(0, true));
+    for (let i = 1; i <= 250; i += 1) {
+      frag.appendChild(createTweetNode(i, false));
+    }
+    mainEl.appendChild(frag);
+
+    const adapter = new XAdapter(document, window);
+    let latestPosts: UnifiedPost[] = [];
+    const stop = adapter.start((posts) => {
+      latestPosts = posts;
+    });
+
+    expect(latestPosts).toHaveLength(1);
+    expect(latestPosts[0]?.id).toBe('1000000');
+    expect(latestPosts[0]?.comments).toHaveLength(60);
+
+    const internal = adapter as unknown as {
+      likedState: Map<string, boolean>;
+      bookmarkedState: Map<string, boolean>;
+      expandableState: Map<string, boolean>;
+      liveArticles: Map<string, HTMLElement>;
+    };
+    expect(internal.likedState.size).toBe(1);
+    expect(internal.bookmarkedState.size).toBe(1);
+    expect(internal.expandableState.size).toBe(1);
+    expect(internal.liveArticles.size).toBe(1);
+    expect(adapter.canExpandPost('1000000')).toBe(true);
+
+    stop();
   });
 });

@@ -160,5 +160,6 @@ export interface RuntimeResponse {
   error?: string;
   injected?: boolean;
   bossActive?: boolean;
+  permissionRevoked?: boolean;
   registeredSites?: SiteId[];
 }

@@ -130,16 +130,22 @@ export async function handlePermissionsRemoved(
   }
 }
 
-async function ensureInjected(tabId: number): Promise<boolean> {
+async function pingContentScript(
+  tabId: number,
+): Promise<RuntimeResponse | undefined> {
   try {
-    const ping = (await chrome.tabs.sendMessage(tabId, {
+    return (await chrome.tabs.sendMessage(tabId, {
       type: 'PING_CONTENT_SCRIPT',
     } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
-    if (ping?.ok) {
-      return false;
-    }
   } catch {
-    // Content script is not active in this tab yet.
+    return undefined;
+  }
+}
+
+async function ensureInjected(tabId: number): Promise<boolean> {
+  const ping = await pingContentScript(tabId);
+  if (ping?.ok) {
+    return false;
   }
 
   await chrome.scripting.executeScript({
@@ -168,7 +174,21 @@ async function injectMatchingOpenTabs(): Promise<void> {
         return;
       }
       try {
-        await ensureInjected(tab.id);
+        const ping = await pingContentScript(tab.id);
+        if (ping?.ok) {
+          if (ping.permissionRevoked) {
+            await chrome.tabs.sendMessage(tab.id, {
+              type: 'INJECT_ACTIVE_TAB',
+              tabId: tab.id,
+              active: true,
+            } satisfies RuntimeMessage);
+          }
+          return;
+        }
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: [CONTENT_SCRIPT_FILE],
+        });
       } catch {
         // Ignore restricted or discarded tabs.
       }

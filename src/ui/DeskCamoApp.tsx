@@ -23,6 +23,7 @@ import { BossScreenOverlay } from './BossScreenOverlay';
 import { CloudSheetView, type SortMode } from './CloudSheetView';
 import { DarkIdeView } from './DarkIdeView';
 import { FollowPopover } from './FollowPopover';
+import { MediaPlaybackPausedContext } from './MediaAttachment';
 import {
   createMediaPeekStore,
   MediaPeekPreviewHost,
@@ -705,77 +706,81 @@ export function DeskCamoApp({
     onlyBookmarks ||
     minLikes > 0;
 
+  const mediaPlaybackPaused = bossActive || isDocumentHidden;
+
   return (
     <div className="dc-shadow-root">
-      {settings.skin === 'ide' ? (
-        <DarkIdeView
-          adapter={adapter}
-          settings={effectiveSettings}
-          tabs={tabs}
-          activeTabKey={activeTabKey}
-          posts={filteredPosts}
-          selectedPostId={selectedPostId}
-          revealedMediaPostId={revealedMediaPostId}
-          searchQuery={searchQuery}
-          onlyBookmarks={onlyBookmarks}
-          explorerOpen={explorerOpen}
-          terminalOpen={terminalOpen}
-          searchOpen={searchOpen}
-          autoLoadPaused={autoLoadPaused}
-          onSelectPost={handleSelectPost}
-          onTogglePostMediaReveal={handleTogglePostMediaReveal}
-          onSwitchTab={handleSwitchTab}
-          onChangeTemplate={handleChangeTemplate}
-          onToggleMediaMode={handleToggleMediaMode}
-          onSwitchToSheet={handleSwitchToSheet}
-          onToggleBoss={onToggleBoss}
-          onToggleExplorer={handleToggleExplorer}
-          onToggleTerminal={handleToggleTerminal}
-          onChangeTerminalHeight={handleChangeTerminalHeight}
-          onToggleSearch={handleToggleSearch}
-          onToggleOnlyBookmarks={handleToggleOnlyBookmarks}
-          onSearchChange={setSearchQuery}
-          onToggleLocalBookmark={handleToggleLocalBookmark}
-          onTriggerNativeAction={handleTriggerNativeAction}
-          onHoverMedia={handleHoverMedia}
-          onToggleFollow={handleToggleFollow}
-        />
-      ) : (
-        <CloudSheetView
-          adapter={adapter}
-          settings={effectiveSettings}
-          tabs={tabs}
-          activeTabKey={activeTabKey}
-          posts={filteredPosts}
-          selectedPostId={selectedPostId}
-          revealedMediaPostId={revealedMediaPostId}
-          drawerOpen={drawerOpen}
-          searchQuery={searchQuery}
-          minLikes={minLikes}
-          sortMode={sortMode}
-          onlyBookmarks={onlyBookmarks}
-          autoLoadPaused={autoLoadPaused}
-          onSelectPost={handleSelectPost}
-          onOpenDrawer={handleOpenDrawer}
-          onToggleDrawer={handleToggleDrawer}
-          onTogglePostMediaReveal={handleTogglePostMediaReveal}
-          onSwitchTab={handleSwitchTab}
-          onSearchChange={setSearchQuery}
-          onMinLikesChange={setMinLikes}
-          onSortModeChange={setSortMode}
-          onChangeDensity={handleChangeDensity}
-          onToggleWrap={handleToggleWrap}
-          onToggleMediaMode={handleToggleMediaMode}
-          onToggleOnlyBookmarks={handleToggleOnlyBookmarks}
-          onSwitchToIde={handleSwitchToIde}
-          onToggleBoss={onToggleBoss}
-          onToggleLocalBookmark={handleToggleLocalBookmark}
-          onToggleReadPost={handleToggleReadPost}
-          onTriggerNativeAction={handleTriggerNativeAction}
-          onHoverMedia={handleHoverMedia}
-          onToggleFollow={handleToggleFollow}
-        />
-      )}
+      <MediaPlaybackPausedContext.Provider value={mediaPlaybackPaused}>
+        {settings.skin === 'ide' ? (
+          <DarkIdeView
+            adapter={adapter}
+            settings={effectiveSettings}
+            tabs={tabs}
+            activeTabKey={activeTabKey}
+            posts={filteredPosts}
+            selectedPostId={selectedPostId}
+            revealedMediaPostId={revealedMediaPostId}
+            searchQuery={searchQuery}
+            onlyBookmarks={onlyBookmarks}
+            explorerOpen={explorerOpen}
+            terminalOpen={terminalOpen}
+            searchOpen={searchOpen}
+            autoLoadPaused={autoLoadPaused}
+            onSelectPost={handleSelectPost}
+            onTogglePostMediaReveal={handleTogglePostMediaReveal}
+            onSwitchTab={handleSwitchTab}
+            onChangeTemplate={handleChangeTemplate}
+            onToggleMediaMode={handleToggleMediaMode}
+            onSwitchToSheet={handleSwitchToSheet}
+            onToggleBoss={onToggleBoss}
+            onToggleExplorer={handleToggleExplorer}
+            onToggleTerminal={handleToggleTerminal}
+            onChangeTerminalHeight={handleChangeTerminalHeight}
+            onToggleSearch={handleToggleSearch}
+            onToggleOnlyBookmarks={handleToggleOnlyBookmarks}
+            onSearchChange={setSearchQuery}
+            onToggleLocalBookmark={handleToggleLocalBookmark}
+            onTriggerNativeAction={handleTriggerNativeAction}
+            onHoverMedia={handleHoverMedia}
+            onToggleFollow={handleToggleFollow}
+          />
+        ) : (
+          <CloudSheetView
+            adapter={adapter}
+            settings={effectiveSettings}
+            tabs={tabs}
+            activeTabKey={activeTabKey}
+            posts={filteredPosts}
+            selectedPostId={selectedPostId}
+            revealedMediaPostId={revealedMediaPostId}
+            drawerOpen={drawerOpen}
+            searchQuery={searchQuery}
+            minLikes={minLikes}
+            sortMode={sortMode}
+            onlyBookmarks={onlyBookmarks}
+            autoLoadPaused={autoLoadPaused}
+            onSelectPost={handleSelectPost}
+            onOpenDrawer={handleOpenDrawer}
+            onToggleDrawer={handleToggleDrawer}
+            onTogglePostMediaReveal={handleTogglePostMediaReveal}
+            onSwitchTab={handleSwitchTab}
+            onSearchChange={setSearchQuery}
+            onMinLikesChange={setMinLikes}
+            onSortModeChange={setSortMode}
+            onChangeDensity={handleChangeDensity}
+            onToggleWrap={handleToggleWrap}
+            onToggleMediaMode={handleToggleMediaMode}
+            onToggleOnlyBookmarks={handleToggleOnlyBookmarks}
+            onSwitchToIde={handleSwitchToIde}
+            onToggleBoss={onToggleBoss}
+            onToggleLocalBookmark={handleToggleLocalBookmark}
+            onToggleReadPost={handleToggleReadPost}
+            onTriggerNativeAction={handleTriggerNativeAction}
+            onHoverMedia={handleHoverMedia}
+            onToggleFollow={handleToggleFollow}
+          />
+        )}
+      </MediaPlaybackPausedContext.Provider>
 
       {!bossActive ? (
         <>

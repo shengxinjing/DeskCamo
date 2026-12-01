@@ -6,6 +6,7 @@ import type {
   UnifiedPost,
 } from '../types';
 import {
+  areCommentsEqual,
   arePostsEqual,
   createThrottledRunner,
   isDeskCamoOnlyMutation,
@@ -52,6 +53,31 @@ const SAVE_BUTTON_SELECTOR =
   'button[data-testid="save-button"], button[aria-label*="save" i]';
 const SHREDDIT_MEDIA_IMG_SELECTOR =
   '[slot="post-media-container"] img, gallery-carousel img, img.preview-img, shreddit-aspect-ratio img';
+
+const REDDIT_CARD_SELECTOR = 'shreddit-post, .thing.link';
+const REDDIT_COMMENT_SELECTOR =
+  'shreddit-comment, shreddit-comment-tree, .commentarea, .thing.comment';
+const REDDIT_TAB_SELECTOR = 'shreddit-sort-dropdown, .tabmenu';
+const REDDIT_FEED_CONTAINER_SELECTOR =
+  'shreddit-feed, #siteTable, faceplate-batch';
+const REDDIT_RELEVANT_NODE_SELECTOR = [
+  REDDIT_CARD_SELECTOR,
+  REDDIT_COMMENT_SELECTOR,
+  REDDIT_TAB_SELECTOR,
+  REDDIT_FEED_CONTAINER_SELECTOR,
+].join(', ');
+
+interface CachedRedditCard {
+  id: string;
+  post: UnifiedPost;
+  tabKey: string;
+  routeKey: string;
+  hasThreadComments: boolean;
+  liked: boolean;
+  bookmarked?: boolean;
+  expandable: boolean;
+  expanded: boolean;
+}
 
 const MEDIA_EXTENSION_RE =
   /\.(?:png|jpe?g|gif|webp|avif|svg|mp4|webm|mov|m3u8)(?:$|[?#])/i;
@@ -376,6 +402,15 @@ export class RedditAdapter implements PlatformAdapter {
   private posts: UnifiedPost[] = [];
   private postsById = new Map<string, UnifiedPost>();
   private liveCards = new Map<string, HTMLElement>();
+  private cardCache = new WeakMap<HTMLElement, CachedRedditCard>();
+  private dirtyCards = new Set<HTMLElement>();
+  private dirtyAll = true;
+  private commentsDirty = true;
+  private lastRouteKey: string | null = null;
+  private lastScannedTabKey: string | null = null;
+  private cachedThreadComments: UnifiedComment[] = [];
+  private cachedThreadCommentsTargetId: string | null = null;
+  private hasCachedThreadComments = false;
   private likedState = new Map<string, boolean>();
   private initialLikedState = new Map<string, boolean>();
   private initialExactLikes = new Map<string, number>();
@@ -408,7 +443,10 @@ export class RedditAdapter implements PlatformAdapter {
     const ctx = this.readRouteContext();
     this.cachedTabs = ctx.tabs;
     this.activeTabKey = ctx.activeTabKey;
-    this.scanRunner = createThrottledRunner(() => this.scanNow(), SCAN_THROTTLE_MS);
+    this.scanRunner = createThrottledRunner(
+      () => this.performScan(false),
+      SCAN_THROTTLE_MS,
+    );
   }
 
   matches(url: URL): boolean {
@@ -481,6 +519,7 @@ export class RedditAdapter implements PlatformAdapter {
 
     this.activeTabKey = tabKey;
     this.clearFollowUpScans();
+    this.resetIncrementalCache();
     this.posts = [];
     this.postsById = new Map();
     this.liveCards.clear();
@@ -522,6 +561,8 @@ export class RedditAdapter implements PlatformAdapter {
       this.scanRunner.cancel();
       this.clearFollowUpScans();
     } else {
+      this.dirtyAll = true;
+      this.commentsDirty = true;
       this.scheduleScan();
     }
   }
@@ -537,6 +578,9 @@ export class RedditAdapter implements PlatformAdapter {
       if (root) {
         this.observer = new MutationObserver((records) => {
           if (this.paused || isDeskCamoOnlyMutation(records)) {
+            return;
+          }
+          if (!this.markRelevantMutations(records)) {
             return;
           }
           this.scheduleScan();
@@ -556,6 +600,7 @@ export class RedditAdapter implements PlatformAdapter {
         this.observer = null;
       }
       this.videoGuard.restoreAll();
+      this.resetIncrementalCache();
       this.liveCards.clear();
       this.initialLikedState.clear();
       this.initialExactLikes.clear();
@@ -643,8 +688,9 @@ export class RedditAdapter implements PlatformAdapter {
     }
     btn.click();
     this.expandedState.set(postId, btn.classList.contains('expanded'));
+    this.markCardDirty(card);
     this.scheduleScan();
-    this.scheduleFollowUpScans();
+    this.scheduleFollowUpScans({ card });
     return true;
   }
 
@@ -659,14 +705,16 @@ export class RedditAdapter implements PlatformAdapter {
     }
     btn.click();
     this.expandedState.set(postId, btn.classList.contains('expanded'));
+    this.markCardDirty(card);
     this.scheduleScan();
-    this.scheduleFollowUpScans();
+    this.scheduleFollowUpScans({ card });
     return true;
   }
 
   loadComments(_postId: string): void {
+    this.commentsDirty = true;
     this.scheduleScan();
-    this.scheduleFollowUpScans();
+    this.scheduleFollowUpScans({ comments: true });
   }
 
   triggerAction(postId: string, action: 'like' | 'bookmark' | 'open'): void {
@@ -715,8 +763,9 @@ export class RedditAdapter implements PlatformAdapter {
         );
         this.emitPostsIfChanged();
       }
+      this.markCardDirty(card);
       this.scheduleScan();
-      this.scheduleFollowUpScans();
+      this.scheduleFollowUpScans({ card });
       return;
     }
 
@@ -750,6 +799,7 @@ export class RedditAdapter implements PlatformAdapter {
         );
         this.emitPostsIfChanged();
       }
+      this.markCardDirty(card);
       this.scheduleScan();
       return;
     }
@@ -790,6 +840,10 @@ export class RedditAdapter implements PlatformAdapter {
   }
 
   scanNow(): void {
+    this.performScan(true);
+  }
+
+  private performScan(forceFull: boolean): void {
     this.scanRunner.markRun();
     if (this.mediaMode === 'collapsed') {
       this.videoGuard.muteAndPause(this.doc);
@@ -805,53 +859,184 @@ export class RedditAdapter implements PlatformAdapter {
       this.notifyTabListeners();
     }
 
+    let routeKey = '/';
+    try {
+      routeKey = normalizePath(this.win.location?.pathname ?? '/');
+    } catch {
+      routeKey = '/';
+    }
+
+    const fullReparse =
+      forceFull ||
+      this.dirtyAll ||
+      this.lastRouteKey !== routeKey ||
+      this.lastScannedTabKey !== this.activeTabKey ||
+      this.pendingTabSwitch !== null;
+
     const shredditCards = this.queryShredditCards();
-    const oldRedditCards = shredditCards.length === 0 ? this.queryOldRedditCards() : [];
-    const parsedEntries: Array<{ card: HTMLElement; post: UnifiedPost }> = [];
+    const oldRedditCards =
+      shredditCards.length === 0 ? this.queryOldRedditCards() : [];
+    const parsedEntries: Array<{
+      card: HTMLElement;
+      post: UnifiedPost;
+      hasThreadComments: boolean;
+      fromCache: boolean;
+    }> = [];
     const seenIds = new Set<string>();
     this.liveCards.clear();
 
     if (shredditCards.length > 0) {
-      const threadComments = this.extractShredditComments(
-        this.readRouteContext().postId ?? this.extractShredditCardId(shredditCards[0]!, 0),
+      const cardIds = shredditCards.map((c, idx) =>
+        this.extractShredditCardId(c, idx),
       );
-      const targetPostId = this.resolvePrimaryThreadPostId(
-        shredditCards.map((c, idx) => this.extractShredditCardId(c, idx)),
-      );
+      const targetPostId = this.resolvePrimaryThreadPostId(cardIds);
+      const shouldRefreshComments =
+        fullReparse ||
+        this.commentsDirty ||
+        !this.hasCachedThreadComments ||
+        this.cachedThreadCommentsTargetId !== targetPostId;
+
+      if (shouldRefreshComments) {
+        this.cachedThreadComments = this.extractShredditComments(
+          this.readRouteContext().postId ?? cardIds[0]!,
+        );
+        this.cachedThreadCommentsTargetId = targetPostId;
+        this.hasCachedThreadComments = true;
+      }
+      const threadComments = this.cachedThreadComments;
 
       shredditCards.forEach((card, index) => {
-        const id = this.extractShredditCardId(card, index);
+        const id = cardIds[index]!;
         const attachComments =
-          threadComments.length > 0 && id === targetPostId ? threadComments : undefined;
+          threadComments.length > 0 && id === targetPostId
+            ? threadComments
+            : undefined;
+        const hasThreadComments = attachComments !== undefined;
+        const cached =
+          !fullReparse && !this.dirtyCards.has(card)
+            ? this.cardCache.get(card)
+            : undefined;
+
+        if (
+          cached &&
+          cached.id === id &&
+          cached.tabKey === this.activeTabKey &&
+          cached.routeKey === routeKey &&
+          cached.hasThreadComments === hasThreadComments &&
+          (!attachComments ||
+            areCommentsEqual(cached.post.comments, attachComments))
+        ) {
+          if (seenIds.has(cached.id)) {
+            return;
+          }
+          seenIds.add(cached.id);
+          this.liveCards.set(cached.id, card);
+          this.likedState.set(cached.id, cached.liked);
+          if (cached.bookmarked !== undefined) {
+            this.bookmarkedState.set(cached.id, cached.bookmarked);
+          }
+          this.expandableState.set(cached.id, cached.expandable);
+          this.expandedState.set(cached.id, cached.expanded);
+          parsedEntries.push({
+            card,
+            post: cached.post,
+            hasThreadComments,
+            fromCache: true,
+          });
+          return;
+        }
+
         const parsed = this.parseShredditCard(card, index, attachComments);
         if (!parsed || seenIds.has(parsed.id)) {
           return;
         }
         seenIds.add(parsed.id);
         this.liveCards.set(parsed.id, card);
-        parsedEntries.push({ card, post: parsed });
+        parsedEntries.push({
+          card,
+          post: parsed,
+          hasThreadComments,
+          fromCache: false,
+        });
       });
     } else if (oldRedditCards.length > 0) {
-      const threadComments = this.extractOldRedditComments(
-        this.readRouteContext().postId ??
-          this.extractOldRedditCardId(oldRedditCards[0]!, 0),
+      const cardIds = oldRedditCards.map((c, idx) =>
+        this.extractOldRedditCardId(c, idx),
       );
-      const targetPostId = this.resolvePrimaryThreadPostId(
-        oldRedditCards.map((c, idx) => this.extractOldRedditCardId(c, idx)),
-      );
+      const targetPostId = this.resolvePrimaryThreadPostId(cardIds);
+      const shouldRefreshComments =
+        fullReparse ||
+        this.commentsDirty ||
+        !this.hasCachedThreadComments ||
+        this.cachedThreadCommentsTargetId !== targetPostId;
+
+      if (shouldRefreshComments) {
+        this.cachedThreadComments = this.extractOldRedditComments(
+          this.readRouteContext().postId ?? cardIds[0]!,
+        );
+        this.cachedThreadCommentsTargetId = targetPostId;
+        this.hasCachedThreadComments = true;
+      }
+      const threadComments = this.cachedThreadComments;
 
       oldRedditCards.forEach((card, index) => {
-        const id = this.extractOldRedditCardId(card, index);
+        const id = cardIds[index]!;
         const attachComments =
-          threadComments.length > 0 && id === targetPostId ? threadComments : undefined;
+          threadComments.length > 0 && id === targetPostId
+            ? threadComments
+            : undefined;
+        const hasThreadComments = attachComments !== undefined;
+        const cached =
+          !fullReparse && !this.dirtyCards.has(card)
+            ? this.cardCache.get(card)
+            : undefined;
+
+        if (
+          cached &&
+          cached.id === id &&
+          cached.tabKey === this.activeTabKey &&
+          cached.routeKey === routeKey &&
+          cached.hasThreadComments === hasThreadComments &&
+          (!attachComments ||
+            areCommentsEqual(cached.post.comments, attachComments))
+        ) {
+          if (seenIds.has(cached.id)) {
+            return;
+          }
+          seenIds.add(cached.id);
+          this.liveCards.set(cached.id, card);
+          this.likedState.set(cached.id, cached.liked);
+          if (cached.bookmarked !== undefined) {
+            this.bookmarkedState.set(cached.id, cached.bookmarked);
+          }
+          this.expandableState.set(cached.id, cached.expandable);
+          this.expandedState.set(cached.id, cached.expanded);
+          parsedEntries.push({
+            card,
+            post: cached.post,
+            hasThreadComments,
+            fromCache: true,
+          });
+          return;
+        }
+
         const parsed = this.parseOldRedditCard(card, index, attachComments);
         if (!parsed || seenIds.has(parsed.id)) {
           return;
         }
         seenIds.add(parsed.id);
         this.liveCards.set(parsed.id, card);
-        parsedEntries.push({ card, post: parsed });
+        parsedEntries.push({
+          card,
+          post: parsed,
+          hasThreadComments,
+          fromCache: false,
+        });
       });
+    } else {
+      this.cachedThreadComments = [];
+      this.cachedThreadCommentsTargetId = null;
+      this.hasCachedThreadComments = false;
     }
 
     if (this.pendingTabSwitch) {
@@ -876,10 +1061,35 @@ export class RedditAdapter implements PlatformAdapter {
 
     const nextPosts: UnifiedPost[] = [];
     const nextMap = new Map<string, UnifiedPost>();
-    for (const { post: parsed } of parsedEntries) {
+    for (const {
+      card,
+      post: parsed,
+      hasThreadComments,
+      fromCache,
+    } of parsedEntries) {
       const existing = this.postsById.get(parsed.id);
-      const finalPost =
-        existing && arePostsEqual(existing, parsed) ? existing : parsed;
+      const finalPost = fromCache
+        ? parsed
+        : existing && arePostsEqual(existing, parsed)
+          ? existing
+          : parsed;
+      if (!fromCache) {
+        this.cardCache.set(card, {
+          id: finalPost.id,
+          post: finalPost,
+          tabKey: this.activeTabKey,
+          routeKey,
+          hasThreadComments,
+          liked: this.likedState.get(finalPost.id) ?? Boolean(finalPost.liked),
+          bookmarked: this.bookmarkedState.get(finalPost.id),
+          expandable:
+            this.expandableState.get(finalPost.id) ??
+            Boolean(finalPost.canExpand),
+          expanded:
+            this.expandedState.get(finalPost.id) ??
+            Boolean(finalPost.isExpanded),
+        });
+      }
       nextMap.set(finalPost.id, finalPost);
       nextPosts.push(finalPost);
     }
@@ -907,6 +1117,11 @@ export class RedditAdapter implements PlatformAdapter {
       }
     }
 
+    this.dirtyAll = false;
+    this.commentsDirty = false;
+    this.dirtyCards.clear();
+    this.lastRouteKey = routeKey;
+    this.lastScannedTabKey = this.activeTabKey;
     this.posts = nextPosts;
     this.postsById = nextMap;
     this.emitPostsIfChanged();
@@ -1019,6 +1234,102 @@ export class RedditAdapter implements PlatformAdapter {
     return null;
   }
 
+  private resetIncrementalCache(): void {
+    this.cardCache = new WeakMap();
+    this.dirtyCards.clear();
+    this.dirtyAll = true;
+    this.commentsDirty = true;
+    this.lastRouteKey = null;
+    this.lastScannedTabKey = null;
+    this.cachedThreadComments = [];
+    this.cachedThreadCommentsTargetId = null;
+    this.hasCachedThreadComments = false;
+  }
+
+  private markCardDirty(card: HTMLElement | null | undefined): void {
+    if (card) {
+      this.dirtyCards.add(card);
+    }
+  }
+
+  private markRelevantMutations(records: MutationRecord[]): boolean {
+    let relevant = false;
+
+    for (const record of records) {
+      const targetEl =
+        record.target.nodeType === 1
+          ? (record.target as HTMLElement)
+          : record.target.parentElement;
+      if (targetEl?.closest('#deskcamo-root') !== null && targetEl !== null) {
+        continue;
+      }
+
+      if (targetEl) {
+        const owningCard = targetEl.closest<HTMLElement>(REDDIT_CARD_SELECTOR);
+        if (owningCard) {
+          this.dirtyCards.add(owningCard);
+          relevant = true;
+        }
+        if (targetEl.closest(REDDIT_COMMENT_SELECTOR) !== null) {
+          this.commentsDirty = true;
+          relevant = true;
+        }
+        if (targetEl.closest(REDDIT_TAB_SELECTOR) !== null) {
+          relevant = true;
+        }
+      }
+
+      const inspectNodes = (nodes: NodeList) => {
+        for (const node of Array.from(nodes)) {
+          if (node.nodeType !== 1) {
+            continue;
+          }
+          const el = node as HTMLElement;
+          if (el.id === 'deskcamo-root' || el.closest('#deskcamo-root') !== null) {
+            continue;
+          }
+          if (el.matches(REDDIT_CARD_SELECTOR)) {
+            if (el.isConnected) {
+              this.dirtyCards.add(el);
+            }
+            relevant = true;
+            continue;
+          }
+          if (el.matches(REDDIT_COMMENT_SELECTOR)) {
+            this.commentsDirty = true;
+            relevant = true;
+            continue;
+          }
+          if (el.matches(REDDIT_TAB_SELECTOR)) {
+            relevant = true;
+            continue;
+          }
+          if (
+            el.matches(REDDIT_FEED_CONTAINER_SELECTOR) ||
+            el.querySelector(REDDIT_RELEVANT_NODE_SELECTOR) !== null
+          ) {
+            if (el.isConnected) {
+              for (const card of Array.from(
+                el.querySelectorAll<HTMLElement>(REDDIT_CARD_SELECTOR),
+              )) {
+                this.dirtyCards.add(card);
+              }
+            }
+            if (el.querySelector(REDDIT_COMMENT_SELECTOR) !== null) {
+              this.commentsDirty = true;
+            }
+            relevant = true;
+          }
+        }
+      };
+
+      inspectNodes(record.addedNodes);
+      inspectNodes(record.removedNodes);
+    }
+
+    return relevant;
+  }
+
   private scheduleScan(): void {
     if (this.paused) {
       return;
@@ -1026,7 +1337,10 @@ export class RedditAdapter implements PlatformAdapter {
     this.scanRunner.schedule();
   }
 
-  private scheduleFollowUpScans(): void {
+  private scheduleFollowUpScans(options?: {
+    card?: HTMLElement;
+    comments?: boolean;
+  }): void {
     if (this.paused || !this.onUpdateCb) {
       return;
     }
@@ -1034,7 +1348,17 @@ export class RedditAdapter implements PlatformAdapter {
       const timer = setTimeout(() => {
         this.followUpTimers.delete(timer);
         if (!this.paused && this.onUpdateCb) {
-          this.scanNow();
+          if (options?.card) {
+            this.markCardDirty(options.card);
+          }
+          if (options?.comments) {
+            this.commentsDirty = true;
+          }
+          if (!options?.card && !options?.comments) {
+            this.dirtyAll = true;
+            this.commentsDirty = true;
+          }
+          this.scheduleScan();
         }
       }, delay);
       this.followUpTimers.add(timer);

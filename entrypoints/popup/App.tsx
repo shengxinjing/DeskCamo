@@ -216,7 +216,12 @@ export default function App() {
     setBusy(true);
     try {
       await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
-      if (siteId === activeSiteId && activeTabId !== null && isSiteOn(siteId)) {
+      if (
+        siteId === activeSiteId &&
+        activeTabId !== null &&
+        isSiteOn(siteId) &&
+        !pagePaused
+      ) {
         await sendRuntimeMessage({
           type: 'INJECT_ACTIVE_TAB',
           tabId: activeTabId,

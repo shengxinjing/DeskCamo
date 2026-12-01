@@ -1939,6 +1939,7 @@ export class XAdapter implements PlatformAdapter {
       if (!existing || !arePostsEqual(existing, standalonePost)) {
         tabMap.set(focalStatusId, standalonePost);
       }
+      this.syncPostActionState(standalonePost);
     }
 
     for (const { post: parsed } of parsedEntries) {
@@ -1983,10 +1984,12 @@ export class XAdapter implements PlatformAdapter {
         if (!existing || !arePostsEqual(existing, enriched)) {
           tabMap.set(parsed.id, enriched);
         }
+        this.syncPostActionState(enriched);
         continue;
       }
 
       if (focalStatusId && seenFocal) {
+        this.liveArticles.delete(parsed.id);
         const authorLabel = parsed.author.handle
           ? `${parsed.author.name} (${parsed.author.handle})`
           : parsed.author.name;
@@ -2009,6 +2012,7 @@ export class XAdapter implements PlatformAdapter {
       if (!existing || !arePostsEqual(existing, nextPost)) {
         tabMap.set(parsed.id, nextPost);
       }
+      this.syncPostActionState(nextPost);
     }
 
     // Off-screen virtualized posts lose live DOM buttons until re-mounted.
@@ -2052,6 +2056,12 @@ export class XAdapter implements PlatformAdapter {
 
     this.evictIfNeeded(tabKey);
     this.emitPostsIfChanged();
+  }
+
+  private syncPostActionState(post: UnifiedPost): void {
+    this.likedState.set(post.id, Boolean(post.liked));
+    this.bookmarkedState.set(post.id, Boolean(post.bookmarked));
+    this.expandableState.set(post.id, Boolean(post.canExpand));
   }
 
   private scheduleScan(): void {
@@ -2239,9 +2249,6 @@ export class XAdapter implements PlatformAdapter {
     const isBookmarked =
       article.querySelector('[data-testid="removeBookmark"]') !== null;
     const canExpand = findShowMoreButton(article) !== null;
-    this.likedState.set(statusInfo.id, isLiked);
-    this.bookmarkedState.set(statusInfo.id, isBookmarked);
-    this.expandableState.set(statusInfo.id, canExpand);
 
     const firstLine = body
       .split('\n')[0]

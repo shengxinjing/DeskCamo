@@ -443,4 +443,39 @@ describe('Popup App site toggle switches & collapsible site list', () => {
       tabId: 101,
     });
   });
+
+  it('does not unpause a manually paused active page when completing missing site origins', async () => {
+    await updateSettings({
+      pausedPages: ['https://xueqiu.com/hots'],
+    });
+
+    const mocks = setupMockChrome({
+      tabUrl: 'https://xueqiu.com/hots',
+      grantedOrigins: ['https://xueqiu.com/*'],
+      tabInjected: false,
+    });
+
+    await renderApp();
+
+    const completeBtn = findButtonByText(container, '补全', true);
+    expect(completeBtn).toBeDefined();
+
+    await act(async () => {
+      completeBtn?.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.requestMock).toHaveBeenCalledWith({
+      origins: ['https://www.xueqiu.com/*'],
+    });
+    expect(mocks.sendMessageMock).toHaveBeenCalledWith({
+      type: 'SYNC_SITE_REGISTRATION',
+    });
+    expect(mocks.sendMessageMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'INJECT_ACTIVE_TAB',
+        active: true,
+      }),
+    );
+  });
 });

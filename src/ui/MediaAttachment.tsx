@@ -1,4 +1,11 @@
 import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
   buildRawOriginalPostUrl,
   isRenderableImageUrl,
   resolveVideoDisplay,
@@ -6,10 +13,153 @@ import {
 import type { UnifiedMediaItem } from '../types';
 import { isSafeExternalUrl } from './sheetFormat';
 
+export const MediaPlaybackPausedContext = createContext<boolean>(false);
+
 export interface MediaAttachmentProps {
   media: UnifiedMediaItem;
   theme: 'ide' | 'sheet';
   postUrl?: string;
+}
+
+interface DirectVideoAttachmentProps {
+  playableUrl: string;
+  posterUrl: string | null;
+  isGif: boolean;
+  isIde: boolean;
+}
+
+function DirectVideoAttachment({
+  playableUrl,
+  posterUrl,
+  isGif,
+  isIde,
+}: DirectVideoAttachmentProps) {
+  const playbackPaused = useContext(MediaPlaybackPausedContext);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isInView, setIsInView] = useState(
+    () => !isGif || typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    if (!isGif || typeof IntersectionObserver === 'undefined') {
+      setIsInView(true);
+      return;
+    }
+    const target = containerRef.current;
+    if (!target) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) {
+          return;
+        }
+        setIsInView(entry.isIntersecting);
+      },
+      {
+        rootMargin: '60px 0px',
+        threshold: 0.05,
+      },
+    );
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isGif]);
+
+  const shouldPlayGif = isGif && isInView && !playbackPaused;
+  const prevShouldPlayGifRef = useRef(shouldPlayGif);
+  const prevPlaybackPausedRef = useRef(playbackPaused);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const prevShouldPlayGif = prevShouldPlayGifRef.current;
+    const prevPlaybackPaused = prevPlaybackPausedRef.current;
+    prevShouldPlayGifRef.current = shouldPlayGif;
+    prevPlaybackPausedRef.current = playbackPaused;
+
+    if (!video) {
+      return;
+    }
+
+    if (playbackPaused) {
+      if (!prevPlaybackPaused || !video.paused) {
+        try {
+          video.pause();
+        } catch {
+          // Ignore pause failures in synthetic DOM environments.
+        }
+      }
+      return;
+    }
+
+    if (isGif) {
+      if (shouldPlayGif) {
+        if (!prevShouldPlayGif && video.paused) {
+          try {
+            const maybePromise = video.play();
+            if (maybePromise && typeof maybePromise.catch === 'function') {
+              maybePromise.catch(() => {});
+            }
+          } catch {
+            // Ignore autoplay restrictions in synthetic DOM environments.
+          }
+        }
+      } else if (prevShouldPlayGif || !video.paused) {
+        try {
+          video.pause();
+        } catch {
+          // Ignore pause failures in synthetic DOM environments.
+        }
+      }
+    }
+  }, [isGif, playbackPaused, shouldPlayGif]);
+
+  const effectiveSrc = isGif
+    ? shouldPlayGif
+      ? playableUrl
+      : undefined
+    : playableUrl;
+  const effectivePreload = isGif
+    ? shouldPlayGif
+      ? 'metadata'
+      : 'none'
+    : 'metadata';
+
+  return (
+    <div
+      ref={containerRef}
+      onClick={(e) => e.stopPropagation()}
+      className={
+        isIde
+          ? 'relative inline-block max-w-full overflow-hidden rounded border border-[#3c3c3c] bg-[#141414]'
+          : 'relative overflow-hidden rounded border border-[#cbd5e1] bg-[#0f172a]'
+      }
+    >
+      <video
+        ref={videoRef}
+        src={effectiveSrc}
+        poster={posterUrl ?? undefined}
+        muted={isGif}
+        playsInline
+        controls
+        loop={isGif}
+        autoPlay={shouldPlayGif}
+        preload={effectivePreload}
+        onClick={(e) => e.stopPropagation()}
+        className={
+          isIde
+            ? 'block max-h-[240px] max-w-full bg-[#141414] object-contain'
+            : 'block max-h-[280px] w-full bg-[#0f172a] object-contain'
+        }
+      />
+      <span className="pointer-events-none absolute right-[6px] top-[6px] rounded bg-black/75 px-[5px] py-[1px] text-[9.5px] font-medium text-white">
+        {isGif ? 'GIF' : 'VIDEO'}
+      </span>
+    </div>
+  );
 }
 
 export function MediaAttachment({
@@ -69,34 +219,12 @@ export function MediaAttachment({
 
   if (playableUrl) {
     return (
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={
-          isIde
-            ? 'relative inline-block max-w-full overflow-hidden rounded border border-[#3c3c3c] bg-[#141414]'
-            : 'relative overflow-hidden rounded border border-[#cbd5e1] bg-[#0f172a]'
-        }
-      >
-        <video
-          src={playableUrl}
-          poster={posterUrl ?? undefined}
-          muted={isGif}
-          playsInline
-          controls
-          loop={isGif}
-          autoPlay={isGif}
-          preload={isGif ? 'auto' : 'metadata'}
-          onClick={(e) => e.stopPropagation()}
-          className={
-            isIde
-              ? 'block max-h-[240px] max-w-full bg-[#141414] object-contain'
-              : 'block max-h-[280px] w-full bg-[#0f172a] object-contain'
-          }
-        />
-        <span className="pointer-events-none absolute right-[6px] top-[6px] rounded bg-black/75 px-[5px] py-[1px] text-[9.5px] font-medium text-white">
-          {isGif ? 'GIF' : 'VIDEO'}
-        </span>
-      </div>
+      <DirectVideoAttachment
+        playableUrl={playableUrl}
+        posterUrl={posterUrl}
+        isGif={isGif}
+        isIde={isIde}
+      />
     );
   }
 

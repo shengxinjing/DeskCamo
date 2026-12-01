@@ -349,12 +349,14 @@ export default defineContentScript({
           ok: true,
           injected: isCurrentlyActive(),
           bossActive,
+          permissionRevoked,
         });
         return false;
       }
 
       if (message.type === 'TOGGLE_BOSS_KEY') {
         if (!isCurrentlyActive()) {
+          permissionRevoked = false;
           rawBypassPath = null;
           activeOverride = true;
         }
@@ -364,25 +366,29 @@ export default defineContentScript({
           ok: true,
           injected: isCurrentlyActive(),
           bossActive,
+          permissionRevoked,
         });
         return false;
       }
 
       if (message.type === 'INJECT_ACTIVE_TAB') {
-        activeOverride =
+        const nextActive =
           typeof message.active === 'boolean'
             ? message.active
             : !isCurrentlyActive();
-        if (activeOverride) {
+        if (nextActive) {
+          permissionRevoked = false;
           rawBypassPath = null;
         } else {
           bossActive = false;
         }
+        activeOverride = nextActive;
         renderUi();
         sendResponse({
           ok: true,
           injected: isCurrentlyActive(),
           bossActive,
+          permissionRevoked,
         });
         return false;
       }

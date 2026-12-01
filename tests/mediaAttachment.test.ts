@@ -2,7 +2,10 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaPeekInfo, UnifiedMediaItem, UnifiedPost } from '../src/types';
-import { MediaAttachment } from '../src/ui/MediaAttachment';
+import {
+  MediaAttachment,
+  MediaPlaybackPausedContext,
+} from '../src/ui/MediaAttachment';
 import {
   createMediaPeekStore,
   MediaPeekPreview,
@@ -283,5 +286,152 @@ describe('MediaAttachment and MediaPeekPreview', () => {
 
     expect(container.textContent).toContain('▶ VIDEO · click to view');
     expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('defers offscreen GIF src until intersecting and pauses when scrolled out of view', () => {
+    let ioCallback: IntersectionObserverCallback | null = null;
+    const observeSpy = vi.fn();
+    const disconnectSpy = vi.fn();
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe = observeSpy;
+      unobserve = vi.fn();
+      disconnect = disconnectSpy;
+      takeRecords = () => [];
+      root = null;
+      rootMargin = '';
+      thresholds = [];
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+    const media: UnifiedMediaItem = {
+      type: 'video',
+      url: 'https://pbs.twimg.com/tweet_video_thumb/lazy.jpg',
+      playableUrl: 'https://video.twimg.com/tweet_video/lazy.mp4',
+      isGif: true,
+      alt: 'GIF',
+    };
+
+    act(() => {
+      root.render(
+        createElement(MediaAttachment, {
+          media,
+          theme: 'ide',
+          postUrl: 'https://x.com/alice/status/99',
+        }),
+      );
+    });
+
+    const video = container.querySelector('video')!;
+    const playSpy = vi.fn(() => Promise.resolve());
+    const pauseSpy = vi.fn();
+    video.play = playSpy;
+    video.pause = pauseSpy;
+
+    expect(observeSpy).toHaveBeenCalledTimes(1);
+    expect(video.getAttribute('src')).toBeNull();
+    expect(video.getAttribute('poster')).toBe(
+      'https://pbs.twimg.com/tweet_video_thumb/lazy.jpg',
+    );
+    expect(video.autoplay).toBe(false);
+    expect(video.preload).toBe('none');
+
+    // Scroll into view -> attaches src, enables autoplay, and calls play()
+    act(() => {
+      ioCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    expect(video.getAttribute('src')).toBe(
+      'https://video.twimg.com/tweet_video/lazy.mp4',
+    );
+    expect(video.autoplay).toBe(true);
+    expect(video.preload).toBe('metadata');
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    // Scroll back offscreen -> pauses and releases src
+    act(() => {
+      ioCallback?.(
+        [{ isIntersecting: false } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(video.getAttribute('src')).toBeNull();
+    expect(video.autoplay).toBe(false);
+    expect(video.preload).toBe('none');
+
+    vi.unstubAllGlobals();
+  });
+
+  it('pauses both GIF and direct MP4 videos when MediaPlaybackPausedContext is true (Boss Key / hidden tab)', () => {
+    const gifMedia: UnifiedMediaItem = {
+      type: 'video',
+      url: 'https://pbs.twimg.com/tweet_video_thumb/boss.jpg',
+      playableUrl: 'https://video.twimg.com/tweet_video/boss.mp4',
+      isGif: true,
+      alt: 'GIF',
+    };
+    const mp4Media: UnifiedMediaItem = {
+      type: 'video',
+      url: 'https://cdn.example.com/poster.jpg',
+      playableUrl: 'https://cdn.example.com/clip.mp4',
+      alt: 'Video',
+    };
+
+    const renderWithPaused = (paused: boolean) => {
+      act(() => {
+        root.render(
+          createElement(
+            MediaPlaybackPausedContext.Provider,
+            { value: paused },
+            createElement(MediaAttachment, {
+              media: gifMedia,
+              theme: 'ide',
+            }),
+            createElement(MediaAttachment, {
+              media: mp4Media,
+              theme: 'sheet',
+            }),
+          ),
+        );
+      });
+    };
+
+    renderWithPaused(false);
+    const videos = Array.from(container.querySelectorAll('video'));
+    expect(videos).toHaveLength(2);
+    const [gifVideo, mp4Video] = videos as [HTMLVideoElement, HTMLVideoElement];
+
+    const gifPause = vi.fn();
+    const gifPlay = vi.fn(() => Promise.resolve());
+    const mp4Pause = vi.fn();
+    const mp4Play = vi.fn(() => Promise.resolve());
+    gifVideo.pause = gifPause;
+    gifVideo.play = gifPlay;
+    mp4Video.pause = mp4Pause;
+    mp4Video.play = mp4Play;
+    Object.defineProperty(mp4Video, 'paused', {
+      configurable: true,
+      get: () => false,
+    });
+
+    // Activating Boss Key / hiding tab pauses both videos and stops GIF autoplay.
+    renderWithPaused(true);
+    expect(gifPause).toHaveBeenCalledTimes(1);
+    expect(mp4Pause).toHaveBeenCalledTimes(1);
+    expect(gifVideo.getAttribute('src')).toBeNull();
+    expect(gifVideo.autoplay).toBe(false);
+
+    // Dismissing Boss Key resumes GIF only, keeping non-GIF MP4 paused.
+    renderWithPaused(false);
+    expect(gifVideo.getAttribute('src')).toBe(
+      'https://video.twimg.com/tweet_video/boss.mp4',
+    );
+    expect(gifPlay).toHaveBeenCalledTimes(1);
+    expect(mp4Play).not.toHaveBeenCalled();
   });
 });
