@@ -4,7 +4,7 @@ export type CodeTemplate = 'ts' | 'python' | 'go' | 'json';
 
 export type MediaMode = 'collapsed' | 'visible';
 
-export type SiteId = 'zhihu' | 'x' | 'reddit' | 'v2ex' | 'xueqiu' | 'binance';
+export type SiteId = 'zhihu' | 'x' | 'reddit' | 'v2ex' | 'xueqiu' | 'binance' | 'weibo';
 
 export type SheetDensity = 'compact' | 'comfortable';
 
@@ -48,6 +48,7 @@ export interface UnifiedPost {
   media?: UnifiedMediaItem[];
   url: string;
   comments?: UnifiedComment[];
+  commentStatus?: 'loading' | 'ready' | 'empty' | 'unavailable';
   liked?: boolean;
   bookmarked?: boolean;
   canExpand?: boolean;
@@ -102,6 +103,7 @@ export interface PlatformAdapter {
   expandPost?(postId: string): boolean;
   collapsePost?(postId: string): boolean;
   loadComments?(postId: string): void;
+  returnFromComments?(): void;
   onMediaHover?(cb: (media: MediaPeekInfo | null) => void): () => void;
   onSelectPost?(cb: (postId: string) => void): () => void;
   notifyUrlChange?(): void;

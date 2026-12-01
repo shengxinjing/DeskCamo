@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
     v2ex: true,
     xueqiu: true,
     binance: true,
+    weibo: true,
   },
   localBookmarks: {},
   readPostIds: [],
@@ -50,6 +51,8 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
 };
 
 let memorySettings: DeskCamoSettings = cloneSettings(DEFAULT_SETTINGS);
+const memorySkins = new Map<SiteId, SkinMode>();
+const siteSkinKey = (site: SiteId) => `deskcamo_skin_${site}`;
 const memoryListeners = new Set<(settings: DeskCamoSettings) => void>();
 let writeQueue: Promise<void> = Promise.resolve();
 
@@ -255,12 +258,27 @@ function hasChromeStorage(): boolean {
   );
 }
 
-export async function getSettings(): Promise<DeskCamoSettings> {
+export async function getSettings(site?: SiteId | null): Promise<DeskCamoSettings> {
   if (!hasChromeStorage()) {
-    return cloneSettings(memorySettings);
+    const settings = cloneSettings(memorySettings);
+    settings.skin = (site && memorySkins.get(site)) || settings.skin;
+    return settings;
   }
-  const stored = await chrome.storage.local.get(STORAGE_KEY);
-  return normalizeSettings(stored[STORAGE_KEY]);
+  const stored = await chrome.storage.local.get(site ? [STORAGE_KEY, siteSkinKey(site)] : STORAGE_KEY);
+  const settings = normalizeSettings(stored[STORAGE_KEY]);
+  const override = site && stored[siteSkinKey(site)];
+  if (isValidSkin(override)) settings.skin = override;
+  return settings;
+}
+
+// One key per site lets different tabs save their view independently.
+export async function setSiteSkin(site: SiteId, skin: SkinMode): Promise<void> {
+  if (hasChromeStorage()) {
+    await chrome.storage.local.set({ [siteSkinKey(site)]: skin });
+  } else {
+    memorySkins.set(site, skin);
+    for (const listener of memoryListeners) listener(cloneSettings(memorySettings));
+  }
 }
 
 function enqueueWrite(
@@ -443,19 +461,31 @@ export function createReadPostIdBatcher(delayMs = 250): ReadPostIdBatcher {
 
 export function subscribeSettings(
   cb: (settings: DeskCamoSettings) => void,
+  site?: SiteId | null,
 ): () => void {
   if (!hasChromeStorage() || typeof chrome.storage.onChanged === 'undefined') {
-    memoryListeners.add(cb);
+    const listener = (settings: DeskCamoSettings) =>
+      cb({ ...settings, skin: (site && memorySkins.get(site)) || settings.skin });
+    memoryListeners.add(listener);
     return () => {
-      memoryListeners.delete(cb);
+      memoryListeners.delete(listener);
     };
   }
 
+  let revision = 0;
   const listener = (
     changes: Record<string, chrome.storage.StorageChange>,
     areaName: string,
   ) => {
-    if (areaName !== 'local' || !changes[STORAGE_KEY]) {
+    if (areaName !== 'local') return;
+    if (site && (changes[STORAGE_KEY] || changes[siteSkinKey(site)])) {
+      const current = ++revision;
+      void getSettings(site).then(settings => {
+        if (current === revision) cb(settings);
+      });
+      return;
+    }
+    if (!changes[STORAGE_KEY]) {
       return;
     }
     cb(normalizeSettings(changes[STORAGE_KEY].newValue));
@@ -463,12 +493,14 @@ export function subscribeSettings(
 
   chrome.storage.onChanged.addListener(listener);
   return () => {
+    revision++;
     chrome.storage.onChanged.removeListener(listener);
   };
 }
 
 export function resetMemoryStorageForTests(): void {
   memorySettings = cloneSettings(DEFAULT_SETTINGS);
+  memorySkins.clear();
   memoryListeners.clear();
   writeQueue = Promise.resolve();
 }

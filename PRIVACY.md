@@ -32,12 +32,12 @@ DeskCamo does **not** collect, log, or transmit:
 
 ### 4. Local-Only Browser Storage (`chrome.storage.local`)
 
-To remember your reading preferences across browser sessions, DeskCamo stores a single local configuration object (`deskcamo_settings_v1`) in `chrome.storage.local` on your device. This data never leaves your browser and includes only:
+To remember your reading preferences across browser sessions, DeskCamo stores general settings (`deskcamo_settings_v1`) and each site’s selected view (`deskcamo_skin_<site>`) in `chrome.storage.local` on your device. This data never leaves your browser and includes only:
 
 - Active reading theme (`ide` or `sheet`) and IDE syntax template (`ts`, `python`, `go`, `json`)
 - Media display preference (`collapsed` or `visible`) and tab title/icon masking preference (`maskTab`)
 - Focus screen toggle (`bossKeyEnabled`) and optional user-entered focus screen text templates (`customBossCode`, `customBossSheet`)
-- Per-site activation switches (`zhihu`, `x`, `reddit`, `v2ex`, `xueqiu`, `binance`)
+- Per-site activation switches (`zhihu`, `x`, `reddit`, `v2ex`, `xueqiu`, `binance`, `weibo`)
 - Local reading helpers created by you: local bookmarks (`localBookmarks`), bounded read-item IDs (`readPostIds`, capped at 500 entries), and paused page paths (`pausedPages`, capped at 200 entries)
 - Layout preferences (`sheetDensity`, `sheetWrap`, `terminalHeight`)
 
@@ -54,6 +54,7 @@ DeskCamo follows the principle of least privilege and does **not** request `<all
   - `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`
   - `https://www.v2ex.com/*`, `https://v2ex.com/*`
   - `https://xueqiu.com/*`, `https://www.xueqiu.com/*`
+  - `https://s.weibo.com/*` (Weibo Hot Search ranking only)
   - `https://www.binance.com/*` (the extension runs only on supported Square reading pages)
 
 ### 6. Your Control & Data Deletion
@@ -62,7 +63,7 @@ You remain in complete control at all times:
 
 - **Disable or pause any site/page**: Toggle any site switch OFF in the DeskCamo popup or click "Pause current page" to view the original webpage immediately.
 - **Revoke site access**: Open `chrome://extensions` -> DeskCamo -> Details -> Site access to revoke any granted domain at any time.
-- **Delete all local preferences**: Uninstall the extension or clear extension storage in Chrome to permanently remove `deskcamo_settings_v1`.
+- **Delete all local preferences**: Uninstall the extension or clear extension storage in Chrome to permanently remove all saved preferences.
 
 ### 7. Chrome Web Store User Data Policy Compliance
 
@@ -105,12 +106,12 @@ DeskCamo **不收集、不记录、不上传**以下任何信息：
 
 ### 4. 仅限本地存储的配置数据（`chrome.storage.local`）
 
-为在浏览器重启后保留您的个人偏好，DeskCamo 仅在您的本地设备 `chrome.storage.local` 中保存一个配置对象（`deskcamo_settings_v1`），绝不离开您的浏览器，内容仅包含：
+为在浏览器重启后保留您的个人偏好，DeskCamo 仅在您的本地设备 `chrome.storage.local` 中保存通用配置（`deskcamo_settings_v1`）和各站点选用的阅读视图（`deskcamo_skin_<site>`），绝不离开您的浏览器，内容仅包含：
 
 - 阅读皮肤（`ide` / `sheet`）与 IDE 代码模板（`ts` / `python` / `go` / `json`）
 - 媒体折叠偏好（`collapsed` / `visible`）与标签页标题/图标伪装开关（`maskTab`）
 - 专注覆盖屏开关（`bossKeyEnabled`）及您自行编辑的专注屏文本模板
-- 各受支持站点的启停状态（`zhihu`、`x`、`reddit`、`v2ex`、`xueqiu`、`binance`）
+- 各受支持站点的启停状态（`zhihu`、`x`、`reddit`、`v2ex`、`xueqiu`、`binance`、`weibo`）
 - 本地阅读辅助数据：本地书签（`localBookmarks`）、最多 500 条已读帖子 ID（`readPostIds`）与最多 200 条当前页暂停路径（`pausedPages`）
 - 界面排版偏好（行距密度 `sheetDensity`、自动换行 `sheetWrap`、底部终端高度 `terminalHeight`）
 
@@ -127,13 +128,14 @@ DeskCamo 严格遵循最小权限原则，**绝不申请 `<all_urls>` 宽泛权�
   - `https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`
   - `https://www.v2ex.com/*`、`https://v2ex.com/*`
   - `https://xueqiu.com/*`、`https://www.xueqiu.com/*`
+  - `https://s.weibo.com/*`（仅用于微博热搜榜）
   - `https://www.binance.com/*`（扩展仅在受支持的币安广场阅读页面运行）
 
 ### 6. 数据控制与清除方式
 
 - **随时暂停或关闭**：在扩展弹窗中关闭对应站点开关或点击「暂停当前页」，即可立即恢复原始网页。
 - **随时撤销域名权限**：在 `chrome://extensions` -> DeskCamo -> 详细信息 -> 网站访问权限 中可随时撤销任意域名授权。
-- **彻底清除本地设置**：卸载扩展或清除 Chrome 扩展存储数据，即可永久删除本地保存的 `deskcamo_settings_v1`。
+- **彻底清除本地设置**：卸载扩展或清除 Chrome 扩展存储数据，即可永久删除所有本地阅读设置。
 
 ### 7. 联系方式
 

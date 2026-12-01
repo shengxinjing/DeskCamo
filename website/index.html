@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Turn your X timeline into a code editor or spreadsheet with DeskCamo, a free, open-source browser extension.">
+    <meta name="theme-color" content="#f7f8f1">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="DeskCamo | Make X look like work">
+    <meta property="og:description" content="Read your X feed and replies in a code editor or spreadsheet, right on the original page.">
+    <meta property="og:url" content="https://deskcamo.deepdrink.ai/">
+    <meta property="og:image" content="https://deskcamo.deepdrink.ai/assets/x-demo-poster.webp">
+    <title>DeskCamo | Make X look like work</title>
+    <link rel="canonical" href="https://deskcamo.deepdrink.ai/">
+    <link rel="icon" type="image/png" href="assets/deskcamo-icon.png">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="page-width header-inner">
+        <a class="wordmark" href="#top">
+          <img src="assets/deskcamo-icon.png" width="36" height="36" alt="">
+          <span>DeskCamo</span>
+        </a>
+        <nav aria-label="Main navigation">
+          <a href="#views">Views</a>
+          <a href="#sites">Supported sites</a>
+          <a href="https://github.com/shengxinjing/DeskCamo">GitHub</a>
+        </nav>
+        <a class="button button-outline header-download" href="#install">Get DeskCamo</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="page-width hero-inner">
+          <div class="hero-copy">
+            <p class="eyebrow">Free, open-source Chrome extension</p>
+            <h1 id="hero-title">Make X look <span>like work.</span></h1>
+            <p class="hero-description">Turn your X timeline into a code editor or spreadsheet. Read posts, open replies, and switch feeds right on X.</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip">Download for Chrome</a>
+              <a class="text-link" href="#install">How to install</a>
+            </div>
+          </div>
+          <figure class="demo">
+            <div class="demo-media">
+              <video id="demo-video" controls preload="none" playsinline width="1920" height="1080" poster="assets/x-demo-poster.webp" aria-label="DeskCamo demo on X">
+                <source src="assets/x-demo.mp4" type="video/mp4">
+                <a href="assets/x-demo.mp4">Open the product demo video</a>
+              </video>
+              <button class="demo-play" id="demo-play" type="button" hidden>
+                <span class="play-mark" aria-hidden="true"></span>
+                Play demo
+              </button>
+            </div>
+            <figcaption><span>DeskCamo on X</span><span>48-second walkthrough</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="page-width section views" id="views" aria-labelledby="views-title">
+        <div class="section-heading">
+          <h2 id="views-title">Two views. Same timeline.</h2>
+          <p>Keep X’s feed tabs and native actions. Switch between layouts from the extension popup or the workspace toolbar.</p>
+        </div>
+        <div class="view-grid">
+          <article class="view-card view-ide">
+            <div class="view-copy">
+              <h3>Dark IDE</h3>
+              <p>Read posts as syntax-highlighted code. Open replies below the editor in a terminal-style panel.</p>
+            </div>
+            <a class="view-image" href="assets/dark-ide.webp" aria-label="Open the full-size Dark IDE screenshot">
+              <img src="assets/dark-ide.webp" width="1192" height="604" loading="lazy" alt="Dark IDE with a file explorer on the left, posts in the editor, and a replies panel below.">
+            </a>
+          </article>
+          <article class="view-card view-sheet">
+            <div class="view-copy">
+              <h3>Cloud Sheet</h3>
+              <p>Scan posts in a spreadsheet. Select a row to read the full post and replies in the right-hand panel.</p>
+            </div>
+            <a class="view-image" href="assets/cloud-sheet.webp" aria-label="Open the full-size Cloud Sheet screenshot">
+              <img src="assets/cloud-sheet.webp" width="1192" height="656" loading="lazy" alt="Cloud Sheet with posts in a spreadsheet and a detail inspector with replies on the right.">
+            </a>
+          </article>
+        </div>
+      </section>
+
+      <section class="privacy" aria-labelledby="privacy-title">
+        <div class="page-width section privacy-inner">
+          <div class="privacy-heading">
+            <h2 id="privacy-title">Keep it low-profile.</h2>
+            <p>DeskCamo works locally in your browser and asks for access only to the sites you enable. No account, tracking, or background service.</p>
+          </div>
+          <dl class="shortcuts">
+            <div>
+              <dt><kbd>Shift</kbd> <span>+ hover</span></dt>
+              <dd>Media starts collapsed. Hold Shift and hover over a media badge for a quick grayscale preview.</dd>
+            </div>
+            <div>
+              <dt><kbd>Alt</kbd> <span>+</span> <kbd>V</kbd></dt>
+              <dd>Switch to a neutral work screen. Press the shortcut again to return to your feed.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="page-width section platforms" id="sites" aria-labelledby="sites-title">
+        <div class="platform-heading">
+          <div>
+            <h2 id="sites-title">More than X.</h2>
+            <p>Compare the same sample posts in the original feed, Dark IDE, and Cloud Sheet.</p>
+          </div>
+          <a class="text-link" href="https://github.com/shengxinjing/DeskCamo/issues">Suggest another site on GitHub</a>
+        </div>
+        <ul class="platform-gallery" role="list">
+          <li>
+            <a class="platform-card" href="assets/platforms/x-comparison.webp" aria-label="Open the full-size X comparison">
+              <img src="assets/platforms/x-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Sample X timeline on the left and the same posts in Dark IDE and Cloud Sheet on the right.">
+              <span class="platform-meta"><strong>X</strong><span>x.com</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="platform-card" href="assets/platforms/zhihu-comparison.webp" aria-label="Open the full-size Zhihu comparison">
+              <img src="assets/platforms/zhihu-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Sample Zhihu questions shown as a feed, in Dark IDE, and in Cloud Sheet.">
+              <span class="platform-meta"><strong>Zhihu</strong><span>zhihu.com</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="platform-card" href="assets/platforms/reddit-comparison.webp" aria-label="Open the full-size Reddit comparison">
+              <img src="assets/platforms/reddit-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="A sample Reddit community feed compared with the Dark IDE and Cloud Sheet views.">
+              <span class="platform-meta"><strong>Reddit</strong><span>reddit.com</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="platform-card" href="assets/platforms/v2ex-comparison.webp" aria-label="Open the full-size V2EX comparison">
+              <img src="assets/platforms/v2ex-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Sample V2EX discussions shown in the forum feed, Dark IDE, and Cloud Sheet.">
+              <span class="platform-meta"><strong>V2EX</strong><span>v2ex.com</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="platform-card" href="assets/platforms/xueqiu-comparison.webp" aria-label="Open the full-size Xueqiu comparison">
+              <img src="assets/platforms/xueqiu-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="A sample Xueqiu market feed and the same posts in the editor and spreadsheet views.">
+              <span class="platform-meta"><strong>Xueqiu</strong><span>xueqiu.com</span></span>
+            </a>
+          </li>
+          <li>
+            <a class="platform-card" href="assets/platforms/binance-comparison.webp" aria-label="Open the full-size Binance Square preview comparison">
+              <img src="assets/platforms/binance-comparison.webp" width="1600" height="900" loading="lazy" decoding="async" alt="A sample Binance Square feed shown alongside the Dark IDE and Cloud Sheet previews.">
+              <span class="platform-meta"><strong>Binance Square <small>Preview</small></strong><span>binance.com/square</span></span>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="installation" id="install" aria-labelledby="install-title">
+        <div class="page-width section install-inner">
+          <div>
+            <h2 id="install-title">Get DeskCamo.</h2>
+            <p>Install from the latest GitHub release.</p>
+            <a class="button button-mint" href="https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip">Download for Chrome</a>
+          </div>
+          <ol class="install-steps">
+            <li>Download and unzip the extension.</li>
+            <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+            <li>Choose <strong>Load unpacked</strong> and select the unzipped folder.</li>
+            <li>Open X, click the DeskCamo icon, and choose <strong>Authorize &amp; Enable</strong>.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="page-width footer-inner">
+        <a class="wordmark" href="#top">
+          <img src="assets/deskcamo-icon.png" width="30" height="30" alt="">
+          <span>DeskCamo</span>
+        </a>
+        <nav aria-label="Project links">
+          <a href="https://github.com/shengxinjing/DeskCamo">Source code</a>
+          <a href="https://raw.githubusercontent.com/shengxinjing/DeskCamo/main/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/shengxinjing/DeskCamo/issues">Support</a>
+        </nav>
+      </div>
+    </footer>
+    <script src="site.js" defer></script>
+  </body>
+</html>

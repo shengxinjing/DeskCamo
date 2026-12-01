@@ -274,6 +274,15 @@ export function DeskCamoApp({
   const activeShiftPostId =
     settings.skin === 'sheet' && !drawerOpen ? null : effectiveSelectedPostId;
 
+  useEffect(() => {
+    if (!adapter.returnFromComments) return;
+    const thread = posts.find(post => post.commentStatus);
+    const panelOpen = settings.skin === 'sheet' ? drawerOpen : terminalOpen;
+    if (thread && (!panelOpen || thread.id !== effectiveSelectedPostId)) {
+      adapter.returnFromComments();
+    }
+  }, [adapter, posts, drawerOpen, terminalOpen, settings.skin, effectiveSelectedPostId]);
+
   // Keep selectedPostId aligned with filteredPosts
   useEffect(() => {
     if (filteredPosts.length === 0) {

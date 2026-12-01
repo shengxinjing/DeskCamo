@@ -255,6 +255,75 @@ describe('XAdapter (Mode B dom-observer-overlay)', () => {
     stop();
   });
 
+  it('loads replies with one native click, ignores the old timeline during navigation and restores the feed', () => {
+    window.history.replaceState({}, '', '/home');
+    const tweet = (id: string) => createTweetElement({ id, name: 'A', handle: '@a', body: 'Post ' + id, repliesText: '2' });
+    const focal = tweet('11');
+    const feedOnly = tweet('12');
+    mainEl.append(focal, feedOnly);
+    const open = vi.fn((e: Event) => {
+      e.preventDefault();
+      window.history.pushState({}, '', '/a/status/11');
+    });
+    focal.querySelector('time')!.parentElement!.addEventListener('click', open);
+    const adapter = new XAdapter();
+    let posts: UnifiedPost[] = [];
+    const stop = adapter.start(next => { posts = next; });
+    const current = () => posts.find(p => p.id === '11');
+    try {
+      adapter.loadComments('11');
+      adapter.loadComments('11');
+      adapter.scanNow();
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(current()?.commentStatus).toBe('loading');
+      expect(current()?.comments).toBeUndefined();
+      const reply = tweet('13');
+      const suggestions = document.createElement('h2');
+      suggestions.textContent = 'Discover more';
+      mainEl.replaceChildren(tweet('11'), reply, suggestions, tweet('90'));
+      adapter.scanNow();
+      expect(current()?.commentStatus).toBe('ready');
+      expect(current()?.comments?.map(c => c.id)).toEqual(['13']);
+      mainEl.replaceChildren(reply, tweet('14'));
+      adapter.scanNow();
+      expect(current()?.comments?.map(c => c.id)).toEqual(['13', '14']);
+      const back = vi.spyOn(window.history, 'back').mockImplementation(() => {
+        window.history.replaceState({}, '', '/home');
+      });
+      adapter.returnFromComments();
+      adapter.scanNow();
+      expect(back).toHaveBeenCalledOnce();
+      expect(current()?.commentStatus).toBeUndefined();
+      expect(posts.map(p => p.id)).toEqual(['11', '12']);
+    } finally { stop(); }
+  });
+
+  it('lets a stalled request retry and distinguishes a rendered empty thread', () => {
+    vi.useFakeTimers();
+    window.history.replaceState({}, '', '/home');
+    const focal = createTweetElement({ id: '91', name: 'A', handle: '@a', body: 'Post', repliesText: '0' });
+    mainEl.append(focal);
+    const link = focal.querySelector('time')!.parentElement!;
+    const click = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener('click', click);
+    const adapter = new XAdapter();
+    let latest: UnifiedPost[] = [];
+    const stop = adapter.start(posts => { latest = posts; });
+    try {
+      adapter.loadComments('91');
+      vi.advanceTimersByTime(7000);
+      expect(latest[0]?.commentStatus).toBe('unavailable');
+      adapter.loadComments('91');
+      expect(click).toHaveBeenCalledTimes(2);
+      window.history.pushState({}, '', '/a/status/91');
+      adapter.scanNow();
+      expect(latest[0]?.commentStatus).toBe('empty');
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
   it('extracts detail page replies into focal post comments on /status/<id>', () => {
     window.history.replaceState({}, '', '/alice/status/3001');
 

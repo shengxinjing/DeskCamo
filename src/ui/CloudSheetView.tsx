@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
+import { XCommentControls } from './XCommentControls';
 import type {
   DeskCamoSettings,
   MediaPeekInfo,
@@ -89,6 +90,7 @@ interface SheetRowProps {
   sheetWrap: boolean;
   measureElement: (key: string, el: HTMLElement | null) => void;
   onSelectFromRow: (postId: string) => void;
+  onReadReplies: (postId: string) => void;
   onOpenDrawer: () => void;
   onToggleLocalBookmark: (post: UnifiedPost) => void;
   onToggleReadPost: (postId: string) => void;
@@ -105,6 +107,7 @@ const SheetRow = memo(function SheetRow({
   sheetWrap,
   measureElement,
   onSelectFromRow,
+  onReadReplies,
   onOpenDrawer,
   onToggleLocalBookmark,
   onToggleReadPost,
@@ -261,8 +264,18 @@ const SheetRow = memo(function SheetRow({
           sheetWrap ? rowPadClass : 'flex h-full items-center justify-end'
         }`}
       >
-        {post.metrics.likes === undefined && post.metrics.heat
-          ? post.metrics.heat
+        {post.platform === 'x' ? (
+          <>
+            L:{formatCompactMetric(post.metrics.likes)}
+            <button type="button" aria-label="Read replies" title="Read replies" className="ml-[6px] underline" onClick={e => {
+              e.stopPropagation();
+              onReadReplies(post.id);
+            }}>
+              R:{formatCompactMetric(post.metrics.replies)}
+            </button>
+          </>
+        ) : post.platform === 'weibo' ? (post.metrics.heat || '-')
+          : post.metrics.likes === undefined && post.metrics.heat ? post.metrics.heat
           : `L:${formatCompactMetric(post.metrics.likes)} R:${formatCompactMetric(post.metrics.replies)}`}
       </div>
       <div
@@ -433,6 +446,12 @@ export function CloudSheetView({
     adapter.loadMore?.();
   }, [adapter]);
 
+  const handleReadReplies = useCallback((id: string) => {
+    handleSelectFromRow(id);
+    onOpenDrawer();
+    adapter.loadComments?.(id);
+  }, [adapter, handleSelectFromRow, onOpenDrawer]);
+
   useInfiniteLoadMore({
     enabled: isOverlayMode && Boolean(adapter.loadMore),
     paused: autoLoadPaused,
@@ -467,7 +486,7 @@ export function CloudSheetView({
             className="h-[26px] w-[170px] rounded border border-[#cbd5e1] bg-[#ffffff] px-[8px] text-[11.5px] text-[#0f172a] outline-none focus:border-[#16a34a]"
           />
 
-          <div className="flex items-center gap-[2px] rounded border border-[#cbd5e1] bg-[#ffffff] p-[2px]">
+          {adapter.id !== 'weibo' && <div className="flex items-center gap-[2px] rounded border border-[#cbd5e1] bg-[#ffffff] p-[2px]">
             {[
               { label: 'All', val: 0 },
               { label: '50+', val: 50 },
@@ -486,9 +505,9 @@ export function CloudSheetView({
                 {opt.label}
               </button>
             ))}
-          </div>
+          </div>}
 
-          {isOverlayMode ? (
+          {isOverlayMode && adapter.id !== 'weibo' ? (
             <select
               aria-label="Sort rows"
               value={sortMode}
@@ -656,12 +675,12 @@ export function CloudSheetView({
             A #
           </div>
           <div className="border-r border-[#cbd5e1] px-[8px]">B Category</div>
-          <div className="border-r border-[#cbd5e1] px-[8px]">C Author</div>
+          <div className="border-r border-[#cbd5e1] px-[8px]">{adapter.id === 'weibo' ? 'C 排名' : 'C Author'}</div>
           <div className="border-r border-[#cbd5e1] px-[8px]">
-            D Title / Summary
+            {adapter.id === 'weibo' ? 'D 热搜话题' : 'D Title / Summary'}
           </div>
           <div className="border-r border-[#cbd5e1] px-[8px] text-right">
-            E Metrics
+            {adapter.id === 'weibo' ? 'E 热度' : 'E Metrics'}
           </div>
           <div className="px-[8px] text-center">F Status</div>
         </div>
@@ -716,6 +735,7 @@ export function CloudSheetView({
                     sheetWrap={settings.sheetWrap}
                     measureElement={virtualList.measureElement}
                     onSelectFromRow={handleSelectFromRow}
+                    onReadReplies={handleReadReplies}
                     onOpenDrawer={onOpenDrawer}
                     onToggleLocalBookmark={onToggleLocalBookmark}
                     onToggleReadPost={onToggleReadPost}
@@ -730,7 +750,7 @@ export function CloudSheetView({
                   />
                 ) : null}
 
-                <div
+                {adapter.loadMore && <div
                   ref={sentinelRef}
                   className="flex items-center justify-center py-[12px]"
                 >
@@ -741,7 +761,7 @@ export function CloudSheetView({
                   >
                     Load More Rows
                   </button>
-                </div>
+                </div>}
               </div>
             )}
           </div>
@@ -856,6 +876,7 @@ export function CloudSheetView({
 
                   {/* Native & Local Actions */}
                   <div className="mt-[12px] flex flex-wrap gap-[6px] border-t border-[#e2e8f0] pt-[10px]">
+                    {selectedPost.platform !== 'weibo' && <>
                     <button
                       type="button"
                       onClick={() =>
@@ -875,6 +896,7 @@ export function CloudSheetView({
                     >
                       {isBookmarked ? 'Bookmarked' : 'Bookmark'}
                     </button>
+                    </>}
                     <button
                       type="button"
                       onClick={() => onToggleLocalBookmark(selectedPost)}
@@ -901,7 +923,7 @@ export function CloudSheetView({
                         Collapse
                       </button>
                     ) : null}
-                    {adapter.loadComments ? (
+                    {adapter.loadComments && selectedPost.platform !== 'x' ? (
                       <button
                         type="button"
                         onClick={() => adapter.loadComments?.(selectedPost.id)}
@@ -917,9 +939,9 @@ export function CloudSheetView({
                       }
                       className="rounded border border-[#16a34a] bg-[#f0fdf4] px-[8px] py-[4px] text-[11px] font-medium text-[#15803d] hover:bg-[#dcfce7]"
                     >
-                      Open Thread -&gt;
+                      {selectedPost.platform === 'weibo' ? 'Open topic ↗' : 'Open Thread ->'}
                     </button>
-                    {isSafeExternalUrl(selectedPost.url) ? (
+                    {selectedPost.platform !== 'x' && selectedPost.platform !== 'weibo' && isSafeExternalUrl(selectedPost.url) ? (
                       <a
                         href={selectedPost.url}
                         target="_blank"
@@ -932,7 +954,7 @@ export function CloudSheetView({
                   </div>
 
                   {/* Comments Log */}
-                  <div className="mt-[14px] border-t border-[#e2e8f0] pt-[10px]">
+                  {selectedPost.platform !== 'weibo' && <div className="mt-[14px] border-t border-[#e2e8f0] pt-[10px]">
                     <div className="mb-[6px] text-[11px] font-semibold text-[#475569]">
                       {(() => {
                         const loaded = selectedPost.comments?.length ?? 0;
@@ -945,6 +967,7 @@ export function CloudSheetView({
                           : `Comments (${total})`;
                       })()}
                     </div>
+                    {selectedPost.platform === 'x' && <XCommentControls adapter={adapter} post={selectedPost} />}
                     {selectedPost.comments && selectedPost.comments.length > 0 ? (
                       <div className="space-y-[8px]">
                         {selectedPost.comments.map((c) => (
@@ -961,14 +984,14 @@ export function CloudSheetView({
                           </div>
                         ))}
                       </div>
-                    ) : (
+                    ) : selectedPost.platform === 'x' ? null : (
                       <div className="text-[11px] text-[#64748b]">
                         {adapter.loadComments
                           ? 'Click "Load Comments" to load native comments here.'
                           : 'Click "Open Thread ->" to load replies from /status/id.'}
                       </div>
                     )}
-                  </div>
+                  </div>}
                 </div>
               </aside>
             );

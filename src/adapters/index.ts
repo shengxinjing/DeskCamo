@@ -2,6 +2,7 @@ import type { PlatformAdapter, SiteId } from '../types';
 import { BinanceSquareAdapter } from './binance';
 import { RedditAdapter } from './reddit';
 import { V2exAdapter } from './v2ex';
+import { WeiboHotAdapter } from './weibo';
 import { XAdapter } from './x';
 import { XueqiuAdapter } from './xueqiu';
 import { ZhihuAdapter } from './zhihu';
@@ -14,6 +15,8 @@ export function createAdapterForSite(
   switch (siteId) {
     case 'x':
       return new XAdapter(doc, win);
+    case 'weibo':
+      return new WeiboHotAdapter(doc, win);
     case 'zhihu':
       return new ZhihuAdapter(doc, win);
     case 'reddit':

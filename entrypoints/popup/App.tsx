@@ -12,6 +12,7 @@ import {
   getSettings,
   isPagePaused,
   setPagePaused,
+  setSiteSkin,
   subscribeSettings,
   updateSettings,
 } from '../../src/core/storage';
@@ -65,18 +66,17 @@ export default function App() {
   const [busy, setBusy] = useState(false);
 
   const refreshBrowserState = useCallback(async (): Promise<string[]> => {
-    const [nextSettings, perms, tabs] = await Promise.all([
-      getSettings(),
+    const [perms, tabs] = await Promise.all([
       chrome.permissions.getAll(),
       chrome.tabs.query({ active: true, currentWindow: true }),
     ]);
     const nextOrigins = perms.origins ?? [];
-    setSettings(nextSettings);
     setGrantedOrigins(nextOrigins);
 
     const activeTab = tabs[0];
     const tabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
     const detected = activeTab?.url ? detectSiteFromUrl(activeTab.url) : null;
+    setSettings(await getSettings(detected));
     setActiveTabId(tabId);
     setActiveTabUrl(activeTab?.url ?? null);
     setActiveSiteId(detected);
@@ -102,15 +102,18 @@ export default function App() {
 
   useEffect(() => {
     void refreshBrowserState();
-    const unsubscribe = subscribeSettings((next) => {
-      setSettings(next);
-    });
-    return unsubscribe;
   }, [refreshBrowserState]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeSettings((next) => {
+      setSettings(next);
+    }, activeSiteId);
+    return unsubscribe;
+  }, [activeSiteId]);
+
   const patchSettings = async (partial: Partial<DeskCamoSettings>) => {
-    const updated = await updateSettings(partial);
-    setSettings(updated);
+    await updateSettings(partial);
+    setSettings(await getSettings(activeSiteId));
   };
 
   const siteStatuses = getAllSitePermissionStatuses(grantedOrigins);
@@ -528,7 +531,7 @@ export default function App() {
       {/* Skin Selector */}
       <section className="space-y-1.5">
         <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-          阅读皮肤 Skin
+          {activeSiteConfig ? `${activeSiteConfig.shortName} 阅读皮肤` : '默认阅读皮肤'}
         </div>
         <div className="grid grid-cols-2 gap-2">
           {(['ide', 'sheet'] as SkinMode[]).map((skinKey) => {
@@ -537,7 +540,7 @@ export default function App() {
               <button
                 key={skinKey}
                 type="button"
-                onClick={() => void patchSettings({ skin: skinKey })}
+                onClick={() => void (activeSiteId ? setSiteSkin(activeSiteId, skinKey) : patchSettings({ skin: skinKey }))}
                 className={`p-2 rounded-lg border text-left transition-all ${
                   selected
                     ? 'border-sky-500 bg-sky-950/40 text-slate-100'

@@ -1326,6 +1326,19 @@ export class XAdapter implements PlatformAdapter {
   private onUpdateCb: ((posts: UnifiedPost[]) => void) | null = null;
   private tabListeners = new Set<(tabs: SiteTab[], activeTabKey: string) => void>();
   private lastLoadMoreAt = 0;
+  private commentRequest: {
+    id: string;
+    from: string;
+    scrollY: number;
+    entered: boolean;
+    returning: boolean;
+    previousCards: Map<string, HTMLElement>;
+    previousReplyIds: Set<string>;
+    status: NonNullable<UnifiedPost['commentStatus']>;
+  } | null = null;
+  private commentTimer: ReturnType<typeof setTimeout> | undefined;
+  private nextCommentId: string | null = null;
+  private replyCards = new WeakMap<HTMLElement, { id: string; threadId: string }>();
 
   constructor(doc: Document = document, win: Window = window) {
     this.doc = doc;
@@ -1354,6 +1367,7 @@ export class XAdapter implements PlatformAdapter {
   }
 
   getTabs(): SiteTab[] {
+    if (this.commentRequest) return [...this.cachedTabs];
     const currentPath = this.getLocationPathname();
     const onHistoryPage = isHistoryPath(currentPath);
     const historyLink = this.doc.querySelector<HTMLAnchorElement>(
@@ -1540,6 +1554,8 @@ export class XAdapter implements PlatformAdapter {
   }
 
   switchTab(tabKey: string): void {
+    this.nextCommentId = null;
+    this.clearCommentRequest();
     const prevKey = this.activeTabKey;
     this.getTabs();
     const targetEl = this.tabElements.get(tabKey);
@@ -1647,6 +1663,8 @@ export class XAdapter implements PlatformAdapter {
     }
 
     return () => {
+      this.nextCommentId = null;
+      this.clearCommentRequest();
       this.scanRunner.cancel();
       if (this.observer) {
         this.observer.disconnect();
@@ -1663,6 +1681,11 @@ export class XAdapter implements PlatformAdapter {
   }
 
   loadMore(): void {
+    if (this.commentRequest) return;
+    this.scrollHost();
+  }
+
+  private scrollHost(): void {
     const now = Date.now();
     if (now - this.lastLoadMoreAt < LOAD_MORE_COOLDOWN_MS) {
       return;
@@ -1681,6 +1704,67 @@ export class XAdapter implements PlatformAdapter {
 
   isPostLiked(postId: string): boolean {
     return this.likedState.get(postId) ?? false;
+  }
+
+  loadComments(postId: string): void {
+    const post = this.getOrCreateTabMap(this.activeTabKey).get(postId);
+    if (!post) return;
+    const onThread = this.getDetailFocalStatusId() === postId;
+    const prior = this.commentRequest;
+    if (prior?.id === postId && prior.status === 'loading') return;
+    // Switching cached posts while X is on a different thread would lose the return path.
+    if (prior && prior.id !== postId && prior.entered && this.win.location.href !== prior.from) {
+      this.nextCommentId = postId;
+      this.returnFromComments();
+      return;
+    }
+    const request = prior?.id === postId ? prior : {
+      id: postId, from: this.win.location.href, scrollY: this.win.scrollY,
+      entered: onThread, returning: false, previousCards: new Map(onThread ? [] : this.liveArticles),
+      previousReplyIds: new Set<string>(),
+      status: 'loading' as const,
+    };
+    this.commentRequest = request;
+    request.previousReplyIds = new Set(post.comments?.map(c => c.id));
+    request.status = 'loading';
+    clearTimeout(this.commentTimer);
+    this.commentTimer = setTimeout(() => {
+      if (this.commentRequest === request) {
+        request.status = 'unavailable';
+        this.emitPostsIfChanged();
+      }
+    }, 6500);
+    if (onThread) {
+      if (prior || post.comments?.length) this.scrollHost();
+      this.scheduleScan();
+    } else {
+      const article = this.findLiveArticle(postId);
+      const link = article && extractStatusInfo(article)?.linkEl;
+      if (link) link.click();
+      else {
+        clearTimeout(this.commentTimer);
+        request.status = 'unavailable';
+      }
+    }
+    this.emitPostsIfChanged();
+  }
+
+  returnFromComments(): void {
+    const request = this.commentRequest;
+    if (!request) return;
+    if (this.getDetailFocalStatusId() === request.id && this.win.location.href !== request.from) {
+      if (request.returning) return;
+      request.returning = true;
+      this.win.history.back();
+    } else {
+      this.clearCommentRequest();
+      this.emitPostsIfChanged();
+    }
+  }
+
+  private clearCommentRequest(): void {
+    clearTimeout(this.commentTimer);
+    this.commentRequest = null;
   }
 
   isPostBookmarked(postId: string): boolean {
@@ -1800,6 +1884,18 @@ export class XAdapter implements PlatformAdapter {
   scanNow(): void {
     this.scanRunner.markRun();
     this.videoGuard.muteAndPause(this.doc);
+    const request = this.commentRequest;
+    if (request) {
+      if (this.getDetailFocalStatusId() === request.id) {
+        request.entered = true;
+      } else if (request.entered || this.win.location.href !== request.from) {
+        if (this.win.location.href === request.from && request.scrollY !== this.win.scrollY) {
+          this.win.scrollTo({ top: request.scrollY, behavior: 'instant' });
+        }
+        this.clearCommentRequest();
+        if (this.win.location.href !== request.from) this.nextCommentId = null;
+      }
+    }
 
     const prevTabsJson = JSON.stringify(this.cachedTabs);
     const prevActiveTab = this.activeTabKey;
@@ -1829,14 +1925,24 @@ export class XAdapter implements PlatformAdapter {
 
     const tabKey = this.activeTabKey;
     this.touchTab(tabKey);
+    const focalStatusId = this.getDetailFocalStatusId();
+    const articleRoot = focalStatusId
+      ? this.doc.querySelector('[data-testid="primaryColumn"]') ?? this.doc.querySelector('main') ?? this.doc
+      : this.doc;
     const articles = Array.from(
-      this.doc.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
+      articleRoot.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'),
     );
     const parsedEntries: Array<{ article: HTMLElement; post: UnifiedPost }> = [];
+    const suggestedHeading = focalStatusId && Array.from(articleRoot.querySelectorAll('h2, [role="heading"]'))
+      .find(el => /^(discover more|more posts|发现更多|探索更多|更多帖子)$/i.test(el.textContent?.trim() || ''));
     this.liveArticles.clear();
     for (const article of articles) {
+      if (suggestedHeading && (suggestedHeading.compareDocumentPosition(article) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+      if (article.parentElement?.closest('article[data-testid="tweet"]')) continue;
+      if (focalStatusId && article.querySelector('[data-testid="promotedIndicator"]')) continue;
       const parsed = this.parseArticle(article, tabKey);
       if (parsed) {
+        if (!focalStatusId && this.replyCards.get(article)?.id === parsed.id) continue;
         this.liveArticles.set(parsed.id, article);
         parsedEntries.push({ article, post: parsed });
       }
@@ -1863,7 +1969,6 @@ export class XAdapter implements PlatformAdapter {
     }
 
     const tabMap = this.getOrCreateTabMap(tabKey);
-    const focalStatusId = this.getDetailFocalStatusId();
     const primaryRoot = focalStatusId
       ? (this.doc.querySelector<HTMLElement>(
           '[data-testid="primaryColumn"], main',
@@ -1875,6 +1980,7 @@ export class XAdapter implements PlatformAdapter {
         : null;
 
     let seenFocal = false;
+    let seenReply = false;
     const focalReplies: UnifiedComment[] = [];
     const seenInDomIds = new Set<string>();
 
@@ -1942,7 +2048,7 @@ export class XAdapter implements PlatformAdapter {
       this.syncPostActionState(standalonePost);
     }
 
-    for (const { post: parsed } of parsedEntries) {
+    for (const { article, post: parsed } of parsedEntries) {
       if (focalStatusId && parsed.id === focalStatusId) {
         seenFocal = true;
         seenInDomIds.add(parsed.id);
@@ -1988,7 +2094,11 @@ export class XAdapter implements PlatformAdapter {
         continue;
       }
 
-      if (focalStatusId && seenFocal) {
+      if (focalStatusId && this.commentRequest?.previousCards.get(parsed.id) === article) continue;
+      const known = this.replyCards.get(article);
+      if (focalStatusId && (seenFocal || seenReply || (known?.threadId === focalStatusId && known.id === parsed.id))) {
+        seenReply = true;
+        this.replyCards.set(article, { id: parsed.id, threadId: focalStatusId });
         this.liveArticles.delete(parsed.id);
         const authorLabel = parsed.author.handle
           ? `${parsed.author.name} (${parsed.author.handle})`
@@ -2003,6 +2113,7 @@ export class XAdapter implements PlatformAdapter {
         continue;
       }
 
+      if (focalStatusId && this.commentRequest) continue;
       seenInDomIds.add(parsed.id);
       const existing = tabMap.get(parsed.id);
       const nextPost: UnifiedPost = {
@@ -2055,7 +2166,19 @@ export class XAdapter implements PlatformAdapter {
     }
 
     this.evictIfNeeded(tabKey);
+    if (this.commentRequest && this.commentRequest.id === focalStatusId && (seenFocal || seenReply)) {
+      const focal = tabMap.get(focalStatusId);
+      if (focal?.comments?.some(c => !this.commentRequest?.previousReplyIds.has(c.id)) || focal?.metrics.replies === 0) {
+        this.commentRequest.status = focal.comments?.length ? 'ready' : 'empty';
+        clearTimeout(this.commentTimer);
+      }
+    }
     this.emitPostsIfChanged();
+    if (!this.commentRequest && this.nextCommentId && this.liveArticles.has(this.nextCommentId)) {
+      const nextId = this.nextCommentId;
+      this.nextCommentId = null;
+      this.loadComments(nextId);
+    }
   }
 
   private syncPostActionState(post: UnifiedPost): void {
@@ -2170,6 +2293,16 @@ export class XAdapter implements PlatformAdapter {
       return;
     }
     const posts = Array.from(this.getOrCreateTabMap(this.activeTabKey).values());
+    const request = this.commentRequest;
+    if (request) {
+      const index = posts.findIndex(post => post.id === request.id);
+      if (index >= 0) {
+        const post = posts[index]!;
+        const previous = this.lastEmittedPosts[index];
+        posts[index] = previous?.commentStatus === request.status && arePostsEqual(previous, post)
+          ? previous : { ...post, commentStatus: request.status };
+      }
+    }
     if (
       this.lastEmittedTabKey === this.activeTabKey &&
       posts.length === this.lastEmittedPosts.length &&

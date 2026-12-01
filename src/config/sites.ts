@@ -80,9 +80,20 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     ],
     pathnamePattern: /^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?square(?:\/(?:post|profile|hashtag)\/[^/]+)?\/?$/,
   },
+  weibo: {
+    id: 'weibo',
+    displayName: '微博热搜',
+    shortName: '微博热搜',
+    hostLabel: 's.weibo.com/top/summary',
+    mode: 'dom-observer-overlay',
+    origins: ['https://s.weibo.com/*'],
+    hosts: ['s.weibo.com'],
+    contentMatches: ['https://s.weibo.com/top/summary', 'https://s.weibo.com/top/summary?*', 'https://s.weibo.com/top/summary/*'],
+    pathnamePattern: /^\/top\/summary\/?$/,
+  },
 };
 
-export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex', 'xueqiu', 'binance'] as const;
+export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex', 'xueqiu', 'binance', 'weibo'] as const;
 
 export const ALL_SITE_ORIGINS: readonly string[] = SITE_IDS.flatMap(
   (siteId) => SITE_REGISTRY[siteId].origins,

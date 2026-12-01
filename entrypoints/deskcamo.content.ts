@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createAdapterForSite } from '../src/adapters';
 import { hasBinanceSquareContent } from '../src/adapters/binance';
+import { hasWeiboHotBoard } from '../src/adapters/weibo';
 import {
   ALL_CONTENT_MATCHES,
   detectSiteFromUrl,
@@ -14,6 +15,7 @@ import {
   DEFAULT_SETTINGS,
   getSettings,
   isPagePaused,
+  setSiteSkin,
   subscribeSettings,
   updateSettings,
 } from '../src/core/storage';
@@ -112,7 +114,9 @@ export default defineContentScript({
       return;
     }
     window.__DESKCAMO_MOUNTED__ = true;
-    let siteReady = siteId !== 'binance';
+    const hasSiteContent = siteId === 'binance' ? hasBinanceSquareContent
+      : siteId === 'weibo' ? hasWeiboHotBoard : null;
+    let siteReady = !hasSiteContent;
     const clearPreCloak = siteReady
       ? applyPreCloakIfNeeded(document, window, siteId)
       : () => {};
@@ -153,13 +157,15 @@ export default defineContentScript({
     const tabMask = new TabMaskController(document);
     const applyHostAttributes = createHostAttributeSetter(siteId);
     const handleUpdateSettings = async (partial: Partial<DeskCamoSettings>) => {
-      await updateSettings(partial);
+      const { skin, ...other } = partial;
+      if (skin) await setSiteSkin(siteId, skin);
+      if (Object.keys(other).length) await updateSettings(other);
     };
 
     const isCurrentlyActive = (): boolean => {
       if (
         !siteReady || permissionRevoked ||
-        (siteId === 'binance' && detectSiteFromUrl(window.location.href) !== siteId)
+        (hasSiteContent && detectSiteFromUrl(window.location.href) !== siteId)
       ) {
         return false;
       }
@@ -290,26 +296,26 @@ export default defineContentScript({
       releasePreCloak(isCurrentlyActive());
     };
 
-    const siteReadyObserver = siteReady ? null : new MutationObserver(() => {
-      if (hasBinanceSquareContent(document)) {
+    const siteReadyObserver = !hasSiteContent ? null : new MutationObserver(() => {
+      if (hasSiteContent(document)) {
         siteReady = true;
         siteReadyObserver?.disconnect();
         renderUi();
       }
     });
-    if (siteReadyObserver) {
-      siteReady = hasBinanceSquareContent(document);
+    if (siteReadyObserver && hasSiteContent) {
+      siteReady = hasSiteContent(document);
       if (!siteReady) {
         siteReadyObserver.observe(document, { childList: true, subtree: true });
       }
     }
 
-    void getSettings()
+    void getSettings(siteId)
       .then(applySettings)
       .catch(() => {
         releasePreCloak(false);
       });
-    const unsubscribeSettings = subscribeSettings(applySettings);
+    const unsubscribeSettings = subscribeSettings(applySettings, siteId);
 
     const handleDomContentLoaded = () => {
       adapter?.notifyUrlChange?.();
@@ -360,7 +366,7 @@ export default defineContentScript({
 
     window.addEventListener('popstate', handleUrlCheck);
     window.addEventListener('hashchange', handleUrlCheck);
-    const siteNavigation = siteId === 'binance' ? window.navigation : undefined;
+    const siteNavigation = window.navigation;
     siteNavigation?.addEventListener('currententrychange', handleUrlCheck);
 
     const messageListener = (
@@ -479,7 +485,7 @@ export default defineContentScript({
       if (!event.persisted) {
         return;
       }
-      void getSettings().then(applySettings);
+      void getSettings(siteId).then(applySettings);
       handleUrlCheck();
     };
 

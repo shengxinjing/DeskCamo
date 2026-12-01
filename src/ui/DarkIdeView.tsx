@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
+import { XCommentControls } from './XCommentControls';
 import {
   formatFileFooter,
   formatFileHeader,
@@ -216,6 +217,7 @@ const IdePostBlock = memo(function IdePostBlock({
       >
         {/* CodeLens Action Strip */}
         <div className="mb-[4px] ml-[48px] flex flex-wrap items-center gap-[10px] text-[11px] text-[#858585]">
+          {post.platform !== 'weibo' && <>
           <button
             type="button"
             onClick={(e) => {
@@ -240,6 +242,7 @@ const IdePostBlock = memo(function IdePostBlock({
             {isBookmarked ? 'Bookmark: On' : 'Bookmark'}
           </button>
           <span>|</span>
+          </>}
           <button
             type="button"
             onClick={(e) => {
@@ -282,7 +285,7 @@ const IdePostBlock = memo(function IdePostBlock({
               <span>|</span>
             </>
           ) : null}
-          <button
+          {post.platform !== 'weibo' && <><button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -292,7 +295,7 @@ const IdePostBlock = memo(function IdePostBlock({
           >
             Comments ({commentCount})
           </button>
-          <span>|</span>
+          <span>|</span></>}
           <button
             type="button"
             onClick={(e) => {
@@ -720,6 +723,7 @@ export function DarkIdeView({
     (postId: string) => {
       mouseSelectedIdRef.current = postId;
       onSelectPost(postId);
+      setTerminalTab('comments');
       adapter.loadComments?.(postId);
       if (!terminalOpenRef.current) {
         onToggleTerminal();
@@ -1104,7 +1108,7 @@ export function DarkIdeView({
                     </div>
                   ) : null}
 
-                  <div
+                  {adapter.loadMore && <div
                     ref={sentinelRef}
                     className="flex items-center justify-center py-[12px]"
                   >
@@ -1115,7 +1119,7 @@ export function DarkIdeView({
                     >
                       // Sync More Posts from Host Stream
                     </button>
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>
@@ -1211,6 +1215,9 @@ export function DarkIdeView({
               </div>
 
               <div className="flex-1 overflow-y-auto px-[12px] py-[8px] dc-scroll-dark">
+                {terminalTab === 'comments' && selectedPost?.platform === 'x' && (
+                  <XCommentControls adapter={adapter} post={selectedPost} />
+                )}
                 {terminalTab === 'problems' ? (
                   <div className="text-[#858585]">
                     No problems have been detected in the workspace.
@@ -1231,7 +1238,7 @@ export function DarkIdeView({
                         </div>
                       ))}
                     </div>
-                  ) : (
+                  ) : selectedPost.platform === 'x' || selectedPost.platform === 'weibo' ? null : (
                     <div className="space-y-[4px] text-[#cccccc]">
                       <div>
                         <span className="text-[#6a9955]">[INFO]</span> Selected:{' '}

@@ -74,12 +74,14 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 ## How to Use
 
 1. **Authorize a site on demand**: Visit `https://www.zhihu.com/`, `https://x.com/home`, `https://www.reddit.com/` (`old.reddit.com` also supported), `https://www.v2ex.com/`, `https://xueqiu.com/`, or `https://www.binance.com/zh-CN/square`, click the DeskCamo icon in your toolbar, and click **Authorize & Enable**. Chrome only prompts for that specific site.
-2. **Switch skins & code templates**: Toggle between **Dark IDE** and **Cloud Sheet** from the popup or the in-page workspace bar. In Dark IDE, switch between `TS`, `Python`, `Go`, and `JSON` templates with one click.
+2. **Switch skins & code templates**: Toggle between **Dark IDE** and **Cloud Sheet** from the popup or the in-page workspace bar. DeskCamo remembers the view for each site. Sites without a saved view use your existing default. In Dark IDE, switch between `TS`, `Python`, `Go`, and `JSON` templates with one click.
 3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X, plus native feeds, 7x24, and category/stock tabs on Reddit, V2EX, and Xueqiu). Native likes, bookmarks, comments, and expansion work as usual.
 4. **Control images & videos**: Media is collapsed and videos are muted/paused by default. Hold `Shift` and hover any media badge to view a `160px` grayscale peek preview (release `Shift` to hide instantly), or click `Media: Collapsed` to switch to `Visible`.
 5. **Use Boss Key & pause anytime**: Press `Alt + V` or double-tap `Esc` to switch immediately to the neutral work screen (you can paste your own sanitized code or CSV rows in the popup's **Custom Boss Screen** panel). To restore the original site, click **Pause current tab** or revoke access in the popup / browser extension settings.
 
 ## Supported Sites & Roadmap
+
+On X, click **Comments** under a post in Dark IDE or the underlined **R** count in Cloud Sheet. Replies appear in the bottom panel or the right inspector. Select **Return to reading** to resume the feed.
 
 | Site | Mode | Native Tabs | Status |
 |---|---|---|---|
@@ -88,6 +90,7 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 | `reddit.com` (`www.reddit.com` / `old.reddit.com`) | Mode B (`dom-observer-overlay`) | Native feed & sort tabs | Supported |
 | `v2ex.com` (V2EX) | Mode B (`dom-observer-overlay`) | Native node & hot tabs | Supported |
 | `xueqiu.com` (Xueqiu) | Mode B (`dom-observer-overlay`) | Native feed, 7x24 & stock tabs | Supported |
+| Weibo Hot Search (`s.weibo.com/top/summary`) | Mode B | Ranked topics, heat and original topic links | Preview |
 | Binance Square (`binance.com/square`) | Mode B (`dom-observer-overlay`) | Square feed tabs and post threads | Preview |
 | Hacker News / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
 
@@ -111,7 +114,7 @@ DeskCamo requests the minimum Chrome Manifest V3 permissions required and never 
 | `storage` | Save skin, template, privacy shield toggles, local bookmarks, and read markers locally in `chrome.storage.local` |
 | `activeTab` | Apply or pause the reading skin on the current tab when clicked from the popup |
 | `scripting` | Dynamically register/inject the content script only for sites you explicitly authorize |
-| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`, `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`, `https://www.v2ex.com/*`, `https://v2ex.com/*`, `https://xueqiu.com/*`, `https://www.xueqiu.com/*`, `https://www.binance.com/*` for Square reading pages) |
+| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`, `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`, `https://www.v2ex.com/*`, `https://v2ex.com/*`, `https://xueqiu.com/*`, `https://www.xueqiu.com/*`, `https://www.binance.com/*` for Square reading pages, `https://s.weibo.com/*` for Hot Search) |
 
 Zero requests to any external backend or platform private API. Zero cookies or browsing history collected.
 

@@ -15,6 +15,7 @@ import {
   normalizeSettings,
   resetMemoryStorageForTests,
   setPagePaused,
+  setSiteSkin,
   STORAGE_KEY,
   subscribeSettings,
   updateReadPostIds,
@@ -59,6 +60,7 @@ describe('storage and site detection', () => {
       v2ex: true,
       xueqiu: true,
       binance: true,
+      weibo: true,
     });
     expect(listener).toHaveBeenCalledTimes(1);
 
@@ -99,6 +101,7 @@ describe('storage and site detection', () => {
       v2ex: true,
       xueqiu: true,
       binance: true,
+      weibo: true,
     });
     expect(sanitized.localBookmarks).toEqual({});
   });
@@ -161,6 +164,20 @@ describe('storage and site detection', () => {
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();
+  });
+
+  it('inherits the old theme until a site saves a view, including simultaneous switches', async () => {
+    await updateSettings({ skin: 'sheet' });
+    expect((await getSettings('x')).skin).toBe('sheet');
+    const changed = vi.fn();
+    const stop = subscribeSettings(changed, 'x');
+    await Promise.all([setSiteSkin('x', 'ide'), setSiteSkin('weibo', 'sheet')]);
+    await updateSettings({ skin: 'ide', sheetWrap: true });
+    expect((await getSettings('x')).skin).toBe('ide');
+    expect((await getSettings('weibo')).skin).toBe('sheet');
+    expect((await getSettings('reddit')).skin).toBe('ide');
+    expect(changed.mock.lastCall?.[0]).toMatchObject({ skin: 'ide', sheetWrap: true });
+    stop();
   });
 
   it('serializes concurrent updateSettings calls so no fields are lost', async () => {
