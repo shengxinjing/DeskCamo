@@ -37,7 +37,7 @@ To remember your reading preferences across browser sessions, DeskCamo stores a 
 - Active reading theme (`ide` or `sheet`) and IDE syntax template (`ts`, `python`, `go`, `json`)
 - Media display preference (`collapsed` or `visible`) and tab title/icon masking preference (`maskTab`)
 - Focus screen toggle (`bossKeyEnabled`) and optional user-entered focus screen text templates (`customBossCode`, `customBossSheet`)
-- Per-site activation switches (`zhihu`, `x`, `reddit`, `v2ex`, `xueqiu`)
+- Per-site activation switches (`zhihu`, `x`, `reddit`, `v2ex`, `xueqiu`, `binance`)
 - Local reading helpers created by you: local bookmarks (`localBookmarks`), bounded read-item IDs (`readPostIds`, capped at 500 entries), and paused page paths (`pausedPages`, capped at 200 entries)
 - Layout preferences (`sheetDensity`, `sheetWrap`, `terminalHeight`)
 
@@ -54,6 +54,7 @@ DeskCamo follows the principle of least privilege and does **not** request `<all
   - `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`
   - `https://www.v2ex.com/*`, `https://v2ex.com/*`
   - `https://xueqiu.com/*`, `https://www.xueqiu.com/*`
+  - `https://www.binance.com/*` (the extension runs only on supported Square reading pages)
 
 ### 6. Your Control & Data Deletion
 
@@ -109,7 +110,7 @@ DeskCamo **不收集、不记录、不上传**以下任何信息：
 - 阅读皮肤（`ide` / `sheet`）与 IDE 代码模板（`ts` / `python` / `go` / `json`）
 - 媒体折叠偏好（`collapsed` / `visible`）与标签页标题/图标伪装开关（`maskTab`）
 - 专注覆盖屏开关（`bossKeyEnabled`）及您自行编辑的专注屏文本模板
-- 各受支持站点的启停状态（`zhihu`、`x`、`reddit`、`v2ex`、`xueqiu`）
+- 各受支持站点的启停状态（`zhihu`、`x`、`reddit`、`v2ex`、`xueqiu`、`binance`）
 - 本地阅读辅助数据：本地书签（`localBookmarks`）、最多 500 条已读帖子 ID（`readPostIds`）与最多 200 条当前页暂停路径（`pausedPages`）
 - 界面排版偏好（行距密度 `sheetDensity`、自动换行 `sheetWrap`、底部终端高度 `terminalHeight`）
 
@@ -126,6 +127,7 @@ DeskCamo 严格遵循最小权限原则，**绝不申请 `<all_urls>` 宽泛权�
   - `https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`
   - `https://www.v2ex.com/*`、`https://v2ex.com/*`
   - `https://xueqiu.com/*`、`https://www.xueqiu.com/*`
+  - `https://www.binance.com/*`（扩展仅在受支持的币安广场阅读页面运行）
 
 ### 6. 数据控制与清除方式
 

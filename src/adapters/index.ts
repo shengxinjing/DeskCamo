@@ -1,4 +1,5 @@
 import type { PlatformAdapter, SiteId } from '../types';
+import { BinanceSquareAdapter } from './binance';
 import { RedditAdapter } from './reddit';
 import { V2exAdapter } from './v2ex';
 import { XAdapter } from './x';
@@ -21,6 +22,8 @@ export function createAdapterForSite(
       return new V2exAdapter(doc, win);
     case 'xueqiu':
       return new XueqiuAdapter(doc, win);
+    case 'binance':
+      return new BinanceSquareAdapter(doc, win);
   }
 }
 

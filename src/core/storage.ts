@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS: DeskCamoSettings = {
     reddit: true,
     v2ex: true,
     xueqiu: true,
+    binance: true,
   },
   localBookmarks: {},
   readPostIds: [],

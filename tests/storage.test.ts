@@ -58,6 +58,7 @@ describe('storage and site detection', () => {
       reddit: true,
       v2ex: true,
       xueqiu: true,
+      binance: true,
     });
     expect(listener).toHaveBeenCalledTimes(1);
 
@@ -97,6 +98,7 @@ describe('storage and site detection', () => {
       reddit: true,
       v2ex: true,
       xueqiu: true,
+      binance: true,
     });
     expect(sanitized.localBookmarks).toEqual({});
   });
@@ -151,6 +153,11 @@ describe('storage and site detection', () => {
     expect(detectSiteFromUrl('https://xueqiu.com/S/SH600519')).toBe('xueqiu');
     expect(detectSiteFromUrl('https://www.xueqiu.com/9502031395/355593874')).toBe('xueqiu');
     expect(detectSiteFromUrl('http://xueqiu.com/')).toBeNull();
+    expect(detectSiteFromUrl('https://www.binance.com/zh-CN/square?tab=latest')).toBe('binance');
+    expect(detectSiteFromUrl('https://www.binance.com/en/square/post/123')).toBe('binance');
+    expect(detectSiteFromUrl('https://www.binance.com/square/profile/example')).toBe('binance');
+    expect(detectSiteFromUrl('https://www.binance.com/zh-CN/square/creatorpad')).toBeNull();
+    expect(detectSiteFromUrl('https://www.binance.com/zh-CN/trade/BTC_USDT')).toBeNull();
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();

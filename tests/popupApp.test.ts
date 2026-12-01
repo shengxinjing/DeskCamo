@@ -167,7 +167,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     expect(xueqiuSwitch).toBeDefined();
     expect(xueqiuSwitch?.getAttribute('aria-checked')).toBe('false');
 
-    const toggleBtn = findButtonByText(container, '其他站点 (4)');
+    const toggleBtn = findButtonByText(container, '其他站点 (5)');
     expect(toggleBtn).toBeDefined();
     expect(toggleBtn?.getAttribute('aria-expanded')).toBe('false');
     expect(toggleBtn?.textContent).toContain('展开');
@@ -227,7 +227,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
         'aria-checked',
       ),
     ).toBe('true');
-    expect(container.textContent).toContain('已开启 1/5');
+    expect(container.textContent).toContain('已开启 1/6');
 
     // Toggle OFF: disables site cleanly WITHOUT removing host permission.
     await act(async () => {
@@ -241,7 +241,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
         'aria-checked',
       ),
     ).toBe('false');
-    expect(container.textContent).toContain('已开启 0/5');
+    expect(container.textContent).toContain('已开启 0/6');
 
     // Toggle back ON: instant enable with zero additional Chrome permission prompt.
     await act(async () => {
@@ -255,7 +255,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
         'aria-checked',
       ),
     ).toBe('true');
-    expect(container.textContent).toContain('已开启 1/5');
+    expect(container.textContent).toContain('已开启 1/6');
   });
 
   it('keeps switch OFF and shows non-technical cancel notice if user declines Chrome prompt', async () => {
@@ -281,7 +281,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     expect(container.textContent).toContain('已取消开启 xueqiu.com');
   });
 
-  it('collapses all 5 sites behind 全部站点 (5) on unsupported tabs and expands on click', async () => {
+  it('collapses all six sites on unsupported tabs and expands on click', async () => {
     setupMockChrome({
       tabUrl: 'https://example.com/',
       grantedOrigins: ['https://www.zhihu.com/*'],
@@ -290,7 +290,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     await renderApp();
 
     expect(container.textContent).toContain('当前标签页暂不支持');
-    expect(container.textContent).toContain('已开启 1/5');
+    expect(container.textContent).toContain('已开启 1/6');
 
     const siteSection = Array.from(container.querySelectorAll('section')).find(
       (sec) => sec.textContent?.includes('支持站点 Sites'),
@@ -303,7 +303,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     expect(siteSection?.textContent).not.toContain('zhihu.com');
     expect(siteSection?.textContent).not.toContain('v2ex.com');
 
-    const toggleBtn = findButtonByText(container, '全部站点 (5)');
+    const toggleBtn = findButtonByText(container, '全部站点 (6)');
     expect(toggleBtn).toBeDefined();
     expect(toggleBtn?.getAttribute('aria-expanded')).toBe('false');
 
@@ -318,6 +318,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     expect(siteSection?.textContent).toContain('reddit.com');
     expect(siteSection?.textContent).toContain('v2ex.com');
     expect(siteSection?.textContent).toContain('xueqiu.com');
+    expect(siteSection?.textContent).toContain('binance.com/square');
   });
 
   it('handles partial grant cleanly: shows 补全 button when ON and requests only missing origins on click', async () => {

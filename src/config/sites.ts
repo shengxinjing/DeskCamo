@@ -8,6 +8,8 @@ export interface SiteConfig {
   mode: 'css-skin' | 'dom-observer-overlay';
   origins: readonly string[];
   hosts: readonly string[];
+  contentMatches?: readonly string[];
+  pathnamePattern?: RegExp;
 }
 
 export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
@@ -60,12 +62,34 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     origins: ['https://xueqiu.com/*', 'https://www.xueqiu.com/*'],
     hosts: ['xueqiu.com', 'www.xueqiu.com'],
   },
+  binance: {
+    id: 'binance',
+    displayName: 'binance.com/square',
+    shortName: 'binance.com/square',
+    hostLabel: '币安广场',
+    mode: 'dom-observer-overlay',
+    origins: ['https://www.binance.com/*'],
+    hosts: ['www.binance.com'],
+    contentMatches: [
+      'https://www.binance.com/square',
+      'https://www.binance.com/square?*',
+      'https://www.binance.com/square/*',
+      'https://www.binance.com/*/square',
+      'https://www.binance.com/*/square?*',
+      'https://www.binance.com/*/square/*',
+    ],
+    pathnamePattern: /^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?square(?:\/(?:post|profile|hashtag)\/[^/]+)?\/?$/,
+  },
 };
 
-export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex', 'xueqiu'] as const;
+export const SITE_IDS: readonly SiteId[] = ['zhihu', 'x', 'reddit', 'v2ex', 'xueqiu', 'binance'] as const;
 
 export const ALL_SITE_ORIGINS: readonly string[] = SITE_IDS.flatMap(
   (siteId) => SITE_REGISTRY[siteId].origins,
+);
+
+export const ALL_CONTENT_MATCHES: readonly string[] = SITE_IDS.flatMap(
+  (siteId) => SITE_REGISTRY[siteId].contentMatches ?? SITE_REGISTRY[siteId].origins,
 );
 
 export function getSiteConfig(siteId: SiteId): SiteConfig {
@@ -87,7 +111,8 @@ export function detectSiteFromUrl(url: string): SiteId | null {
     }
     const hostname = parsed.hostname.toLowerCase();
     for (const siteId of SITE_IDS) {
-      if (SITE_REGISTRY[siteId].hosts.includes(hostname)) {
+      const { hosts, pathnamePattern } = SITE_REGISTRY[siteId];
+      if (hosts.includes(hostname) && (!pathnamePattern || pathnamePattern.test(parsed.pathname))) {
         return siteId;
       }
     }

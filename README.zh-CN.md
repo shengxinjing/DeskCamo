@@ -73,7 +73,7 @@ pnpm build
 
 ## 使用指南
 
-1. **按需授权启用站点**：打开 `https://www.zhihu.com/`、`https://x.com/home`、`https://www.reddit.com/`（同时支持 `old.reddit.com`）、`https://www.v2ex.com/` 或 `https://xueqiu.com/`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
+1. **按需授权启用站点**：打开 `https://www.zhihu.com/`、`https://x.com/home`、`https://www.reddit.com/`（同时支持 `old.reddit.com`）、`https://www.v2ex.com/`、`https://xueqiu.com/` 或 `https://www.binance.com/zh-CN/square`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
 2. **一键切换皮肤与代码模板**：在弹出面板或页面内工作台按钮中随时切换 **Dark IDE** 与 **Cloud Sheet**；Dark IDE 支持一键切换 `TS`、`Python`、`Go`、`JSON` 4 种代码伪装模板。
 3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists，以及 Reddit、V2EX 与雪球的站内原生动态、7x24、个股讨论或排序 Tab），点赞、书签、展开与评论均直接走原生交互。
 4. **图片与视频防窥控制**：默认折叠所有大图并静音暂停视频；按住 `Shift` 同时把鼠标悬停在媒体占位条上，右下角即弹出 `160px` 灰阶迷你预览图，松开 `Shift` 立刻隐藏。需要正常浏览图片时，点击工具栏里的 `Media: Collapsed` 切到 `Visible` 即可。
@@ -88,6 +88,7 @@ pnpm build
 | Reddit（`www.reddit.com` / `old.reddit.com` / `reddit.com`） | Mode B（`dom-observer-overlay`） | 站内原生信息流与排序 Tab | 已支持 |
 | V2EX（`v2ex.com` / `www.v2ex.com`） | Mode B（`dom-observer-overlay`） | 站内原生节点与热议 Tab | 已支持 |
 | 雪球（`xueqiu.com`） | Mode B（`dom-observer-overlay`） | 站内原生动态、7x24 与个股讨论 Tab | 已支持 |
+| 币安广场（`binance.com/square`） | Mode B（`dom-observer-overlay`） | 广场信息流分类与帖子详情 | 预览支持 |
 | Hacker News / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
 
 ## 快捷键一览
@@ -110,7 +111,7 @@ DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_ur
 | `storage` | 在本地 `chrome.storage.local` 保存皮肤、模板、护盾开关、本地收藏与已读标记 |
 | `activeTab` | 点击工具栏图标时对当前标签页启用或暂停阅读皮肤 |
 | `scripting` | 仅针对你明确授权的站点动态注册和注入内容脚本 |
-| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`、`https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`、`https://www.v2ex.com/*`、`https://v2ex.com/*`、`https://xueqiu.com/*`、`https://www.xueqiu.com/*`），随时可在弹窗或扩展管理页撤销 |
+| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`、`https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`、`https://www.v2ex.com/*`、`https://v2ex.com/*`、`https://xueqiu.com/*`、`https://www.xueqiu.com/*`、`https://www.binance.com/*`，后者仅用于广场阅读页面），随时可在弹窗或扩展管理页撤销 |
 
 插件自身不发起任何外部请求，不调用平台私有接口，不读取也不上传 Cookie 或浏览历史。
 

@@ -1,4 +1,4 @@
-import { SITE_IDS } from '../src/config/sites';
+import { detectSiteFromUrl, getSiteConfig, SITE_IDS } from '../src/config/sites';
 import {
   computeRegisteredSitesAndOriginsFromState,
   computeSitesToDisableOnRevoke,
@@ -17,28 +17,33 @@ const CONTENT_SCRIPT_RUN_AT = 'document_start' as const;
 
 let syncChain: Promise<SiteId[]> = Promise.resolve([]);
 
-async function computeRegisteredSitesAndOrigins(): Promise<{
+async function computeRegisteredSitesAndMatches(): Promise<{
   sites: SiteId[];
-  origins: string[];
+  matches: string[];
 }> {
   const [permissions, settings] = await Promise.all([
     chrome.permissions.getAll(),
     getSettings(),
   ]);
-  return computeRegisteredSitesAndOriginsFromState(
+  const { sites, origins } = computeRegisteredSitesAndOriginsFromState(
     permissions.origins ?? [],
     settings.enabledSites,
   );
+  const matches = sites.flatMap((siteId) => {
+    const config = getSiteConfig(siteId);
+    return config.contentMatches ?? config.origins.filter((origin) => origins.includes(origin));
+  });
+  return { sites, matches };
 }
 
 async function performSync(): Promise<SiteId[]> {
-  const { sites, origins } = await computeRegisteredSitesAndOrigins();
-  const uniqueSortedOrigins = Array.from(new Set(origins)).sort();
+  const { sites, matches } = await computeRegisteredSitesAndMatches();
+  const uniqueSortedMatches = Array.from(new Set(matches)).sort();
   const existing = await chrome.scripting.getRegisteredContentScripts({
     ids: [DYNAMIC_SCRIPT_ID],
   });
 
-  if (uniqueSortedOrigins.length === 0 && existing.length === 0) {
+  if (uniqueSortedMatches.length === 0 && existing.length === 0) {
     return sites;
   }
 
@@ -48,9 +53,9 @@ async function performSync(): Promise<SiteId[]> {
     ).sort();
     const matchesIdentical =
       existing[0]?.runAt === CONTENT_SCRIPT_RUN_AT &&
-      existingMatches.length === uniqueSortedOrigins.length &&
+      existingMatches.length === uniqueSortedMatches.length &&
       existingMatches.every(
-        (origin, idx) => origin === uniqueSortedOrigins[idx],
+        (origin, idx) => origin === uniqueSortedMatches[idx],
       );
     if (matchesIdentical) {
       return sites;
@@ -63,11 +68,11 @@ async function performSync(): Promise<SiteId[]> {
     });
   }
 
-  if (uniqueSortedOrigins.length > 0) {
+  if (uniqueSortedMatches.length > 0) {
     await chrome.scripting.registerContentScripts([
       {
         id: DYNAMIC_SCRIPT_ID,
-        matches: uniqueSortedOrigins,
+        matches: uniqueSortedMatches,
         js: [CONTENT_SCRIPT_FILE],
         runAt: CONTENT_SCRIPT_RUN_AT,
         persistAcrossSessions: true,
@@ -156,21 +161,21 @@ async function ensureInjected(tabId: number): Promise<boolean> {
 }
 
 async function injectMatchingOpenTabs(): Promise<void> {
-  const [{ origins }, settings] = await Promise.all([
-    computeRegisteredSitesAndOrigins(),
+  const [{ matches }, settings] = await Promise.all([
+    computeRegisteredSitesAndMatches(),
     getSettings(),
   ]);
-  if (origins.length === 0) {
+  if (matches.length === 0) {
     return;
   }
 
-  const tabs = await chrome.tabs.query({ url: origins });
+  const tabs = await chrome.tabs.query({ url: matches });
   await Promise.all(
     tabs.map(async (tab) => {
       if (typeof tab.id !== 'number') {
         return;
       }
-      if (tab.url && isPagePaused(settings.pausedPages, tab.url)) {
+      if (!tab.url || !detectSiteFromUrl(tab.url) || isPagePaused(settings.pausedPages, tab.url)) {
         return;
       }
       try {

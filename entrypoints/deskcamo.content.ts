@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createAdapterForSite } from '../src/adapters';
+import { hasBinanceSquareContent } from '../src/adapters/binance';
 import {
-  ALL_SITE_ORIGINS,
+  ALL_CONTENT_MATCHES,
   detectSiteFromUrl,
   matchesOriginPattern,
 } from '../src/config/sites';
@@ -30,6 +31,7 @@ import { DeskCamoApp } from '../src/ui/DeskCamoApp';
 declare global {
   interface Window {
     __DESKCAMO_MOUNTED__?: boolean;
+    navigation?: EventTarget;
   }
 }
 
@@ -102,7 +104,7 @@ function createHostAttributeSetter(siteId: SiteId) {
 
 export default defineContentScript({
   registration: 'runtime',
-  matches: [...ALL_SITE_ORIGINS],
+  matches: [...ALL_CONTENT_MATCHES],
   runAt: 'document_start',
   main() {
     const siteId = detectSiteFromUrl(window.location.href);
@@ -110,7 +112,10 @@ export default defineContentScript({
       return;
     }
     window.__DESKCAMO_MOUNTED__ = true;
-    const clearPreCloak = applyPreCloakIfNeeded(document, window, siteId);
+    let siteReady = siteId !== 'binance';
+    const clearPreCloak = siteReady
+      ? applyPreCloakIfNeeded(document, window, siteId)
+      : () => {};
     let preCloakRafId: number | null = null;
     const releasePreCloak = (waitForPaint: boolean) => {
       if (preCloakRafId !== null && typeof cancelAnimationFrame === 'function') {
@@ -152,7 +157,10 @@ export default defineContentScript({
     };
 
     const isCurrentlyActive = (): boolean => {
-      if (permissionRevoked) {
+      if (
+        !siteReady || permissionRevoked ||
+        (siteId === 'binance' && detectSiteFromUrl(window.location.href) !== siteId)
+      ) {
         return false;
       }
       if (activeOverride !== null) {
@@ -282,6 +290,20 @@ export default defineContentScript({
       releasePreCloak(isCurrentlyActive());
     };
 
+    const siteReadyObserver = siteReady ? null : new MutationObserver(() => {
+      if (hasBinanceSquareContent(document)) {
+        siteReady = true;
+        siteReadyObserver?.disconnect();
+        renderUi();
+      }
+    });
+    if (siteReadyObserver) {
+      siteReady = hasBinanceSquareContent(document);
+      if (!siteReady) {
+        siteReadyObserver.observe(document, { childList: true, subtree: true });
+      }
+    }
+
     void getSettings()
       .then(applySettings)
       .catch(() => {
@@ -338,6 +360,8 @@ export default defineContentScript({
 
     window.addEventListener('popstate', handleUrlCheck);
     window.addEventListener('hashchange', handleUrlCheck);
+    const siteNavigation = siteId === 'binance' ? window.navigation : undefined;
+    siteNavigation?.addEventListener('currententrychange', handleUrlCheck);
 
     const messageListener = (
       message: RuntimeMessage,
@@ -418,11 +442,13 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(messageListener);
 
     const destroyAll = () => {
+      siteReadyObserver?.disconnect();
       releasePreCloak(false);
       document.removeEventListener('DOMContentLoaded', handleDomContentLoaded);
       chrome.runtime.onMessage.removeListener(messageListener);
       window.removeEventListener('popstate', handleUrlCheck);
       window.removeEventListener('hashchange', handleUrlCheck);
+      siteNavigation?.removeEventListener('currententrychange', handleUrlCheck);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('pageshow', handlePageShow);
       history.pushState = origPushState;
