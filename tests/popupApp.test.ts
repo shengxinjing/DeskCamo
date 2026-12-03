@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../entrypoints/popup/App';
 import {
   DEFAULT_SETTINGS,
+  getSettings,
   resetMemoryStorageForTests,
   updateSettings,
 } from '../src/core/storage';
@@ -17,6 +18,7 @@ interface MockChromeOptions {
   grantedOrigins: string[];
   tabInjected?: boolean;
   bossActive?: boolean;
+  readingComments?: boolean;
   requestResult?: boolean;
   removeResult?: boolean;
 }
@@ -25,6 +27,7 @@ function setupMockChrome(options: MockChromeOptions) {
   let grantedOrigins = [...options.grantedOrigins];
   const tabInjected = options.tabInjected ?? false;
   const bossActive = options.bossActive ?? false;
+  const readingComments = options.readingComments ?? false;
 
   const requestMock = vi.fn(async ({ origins }: { origins?: string[] }) => {
     if (options.requestResult === false) {
@@ -58,7 +61,7 @@ function setupMockChrome(options: MockChromeOptions) {
   const tabSendMessageMock = vi.fn(
     async (_tabId: number, msg: { type: string }) => {
       if (msg.type === 'PING_CONTENT_SCRIPT') {
-        return { ok: true, injected: tabInjected, bossActive };
+        return { ok: true, injected: tabInjected, bossActive, readingComments };
       }
       return { ok: true };
     },
@@ -146,6 +149,23 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     });
     await flushMicrotasks();
   }
+
+  it('pauses all Reddit paths from the primary action and keeps V2EX enabled', async () => {
+    setupMockChrome({
+      tabUrl: 'https://www.reddit.com/',
+      grantedOrigins: ['https://www.reddit.com/*'],
+      tabInjected: true,
+    });
+    await renderApp();
+    const pause = findButtonByText(container, '暂停本站', true)!;
+    await act(async () => pause.click());
+    const saved = await getSettings();
+    expect(saved.enabledSites).toMatchObject({ reddit: false, v2ex: true });
+    expect(saved.pausedPages).toEqual([]);
+    const resume = findButtonByText(container, '恢复本站', true)!;
+    await act(async () => resume.click());
+    expect((await getSettings()).enabledSites.reddit).toBe(true);
+  });
 
   it('pins active supported site at the top with a plain toggle switch and collapses remaining 4 sites by default', async () => {
     setupMockChrome({
@@ -331,7 +351,8 @@ describe('Popup App site toggle switches & collapsible site list', () => {
 
     await renderApp();
 
-    expect(findButtonByText(container, '暂停当前页', true)).toBeDefined();
+    expect(findButtonByText(container, '暂停本站', true)).toBeDefined();
+    expect(findButtonByText(container, '仅暂停当前页', true)).toBeDefined();
     expect(
       findSwitchBySiteLabel(container, 'xueqiu.com')?.getAttribute(
         'aria-checked',
@@ -351,7 +372,7 @@ describe('Popup App site toggle switches & collapsible site list', () => {
     expect(mocks.requestMock).toHaveBeenCalledWith({
       origins: ['https://www.xueqiu.com/*'],
     });
-    expect(container.textContent).toContain('已开启 xueqiu.com 全部网址');
+    expect(container.textContent).toContain('已开启 xueqiu.com 支持的列表页');
   });
 
   it('requests missing alias origin when clicking 开启皮肤 on an ungranted alias', async () => {
@@ -479,5 +500,106 @@ describe('Popup App site toggle switches & collapsible site list', () => {
         active: true,
       }),
     );
+  });
+
+  it('recognizes supported non-feed pages, edits site skin, disables boss key, and toggles site cleanly', async () => {
+    setupMockChrome({
+      tabUrl: 'https://www.zhihu.com/question/123',
+      grantedOrigins: ['https://www.zhihu.com/*'],
+      tabInjected: false,
+    });
+
+    await renderApp();
+
+    expect(container.textContent).toContain('当前站点: zhihu.com');
+    expect(container.textContent).toContain('zhihu.com 阅读皮肤');
+    expect(container.textContent).toContain('当前');
+    expect(container.textContent).toContain('当前为详情/非列表页 · 保持原网页，仅列表/热榜页自动换肤');
+    expect(findButtonByText(container, '仅暂停当前页', true)).toBeUndefined();
+    expect(findButtonByText(container, '开启当前页', true)).toBeUndefined();
+    expect(findButtonByText(container, '立即切工作屏', true)?.disabled).toBe(true);
+
+    // Edit Zhihu's site skin from the non-feed page
+    const sheetBtn = findButtonByText(container, 'Cloud Sheet');
+    expect(sheetBtn).toBeDefined();
+    await act(async () => {
+      sheetBtn?.click();
+    });
+    await flushMicrotasks();
+    expect((await getSettings('zhihu')).skin).toBe('sheet');
+    expect((await getSettings('x')).skin).toBe('ide');
+
+    // Pause and resume site cleanly without claiming the non-feed page failed to apply skin
+    await act(async () => {
+      findButtonByText(container, '暂停本站', true)?.click();
+    });
+    await flushMicrotasks();
+    expect((await getSettings()).enabledSites.zhihu).toBe(false);
+    expect(container.textContent).toContain('本站已暂停 · 刷新或打开其他页面仍保持原样');
+
+    await act(async () => {
+      findButtonByText(container, '恢复本站', true)?.click();
+    });
+    await flushMicrotasks();
+    expect((await getSettings()).enabledSites.zhihu).toBe(true);
+    expect(container.textContent).toContain('当前为详情/非列表页 · 保持原网页，仅列表/热榜页自动换肤');
+    expect(container.textContent).not.toContain('当前页尚未应用皮肤');
+    expect(container.textContent).not.toContain('已恢复当前页皮肤');
+  });
+
+  it('allows clearing a stale pausedPages entry on a supported non-feed page', async () => {
+    await updateSettings({
+      pausedPages: ['https://www.zhihu.com/question/123'],
+    });
+
+    setupMockChrome({
+      tabUrl: 'https://www.zhihu.com/question/123',
+      grantedOrigins: ['https://www.zhihu.com/*'],
+      tabInjected: false,
+    });
+
+    await renderApp();
+
+    const clearBtn = findButtonByText(container, '清除本页暂停', true);
+    expect(clearBtn).toBeDefined();
+
+    await act(async () => {
+      clearBtn?.click();
+    });
+    await flushMicrotasks();
+
+    expect((await getSettings()).pausedPages).toEqual([]);
+  });
+
+  it('recognizes active X comment overlay and exits cleanly without stranding pausedPages', async () => {
+    const mocks = setupMockChrome({
+      tabUrl: 'https://x.com/alice/status/123',
+      grantedOrigins: ['https://x.com/*', 'https://twitter.com/*'],
+      tabInjected: true,
+      readingComments: true,
+    });
+
+    await renderApp();
+
+    expect(container.textContent).toContain('当前站点: x.com');
+    expect(container.textContent).toContain('伪装皮肤已生效 · 正在查看评论（Alt+V 切工作屏）');
+    expect(findButtonByText(container, '立即切工作屏', true)?.disabled).toBe(false);
+
+    const exitBtn = findButtonByText(container, '退出评论视图（查看原贴）', true);
+    expect(exitBtn).toBeDefined();
+
+    await act(async () => {
+      exitBtn?.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.sendMessageMock).toHaveBeenCalledWith({
+      type: 'INJECT_ACTIVE_TAB',
+      tabId: 101,
+      siteId: 'x',
+      active: false,
+    });
+    expect((await getSettings()).pausedPages).toEqual([]);
+    expect(container.textContent).toContain('当前站点: x.com');
   });
 });

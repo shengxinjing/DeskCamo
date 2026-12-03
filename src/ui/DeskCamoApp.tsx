@@ -15,6 +15,7 @@ import type {
   DeskCamoSettings,
   MediaPeekInfo,
   PlatformAdapter,
+  SettingsPatch,
   SheetDensity,
   SiteTab,
   UnifiedPost,
@@ -35,7 +36,7 @@ export interface DeskCamoAppProps {
   settings: DeskCamoSettings;
   bossActive: boolean;
   onToggleBoss: () => void;
-  onUpdateSettings: (partial: Partial<DeskCamoSettings>) => Promise<void>;
+  onUpdateSettings: (partial: SettingsPatch) => Promise<void>;
 }
 
 export function DeskCamoApp({
@@ -376,19 +377,21 @@ export function DeskCamoApp({
 
   const handleToggleLocalBookmark = useCallback(
     (post: UnifiedPost) => {
-      const next = { ...localBookmarksRef.current };
-      if (next[post.id]) {
-        delete next[post.id];
-      } else {
-        next[post.id] = {
+      const alreadySaved = Boolean(localBookmarksRef.current[post.id]);
+      void onUpdateSettings({
+        bookmarkDelta: {
           id: post.id,
-          title: post.title ?? post.body.slice(0, 60),
-          url: post.url,
-          platform: post.platform,
-          savedAt: Date.now(),
-        };
-      }
-      void onUpdateSettings({ localBookmarks: next });
+          bookmark: alreadySaved
+            ? null
+            : {
+                id: post.id,
+                title: post.title ?? post.body.slice(0, 60),
+                url: post.url,
+                platform: post.platform,
+                savedAt: Date.now(),
+              },
+        },
+      });
     },
     [onUpdateSettings],
   );

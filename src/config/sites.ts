@@ -9,8 +9,9 @@ export interface SiteConfig {
   origins: readonly string[];
   hosts: readonly string[];
   contentMatches?: readonly string[];
-  pathnamePattern?: RegExp;
+  matchesPage: (url: URL) => boolean;
 }
+
 
 export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
   zhihu: {
@@ -21,6 +22,7 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     mode: 'dom-observer-overlay',
     origins: ['https://www.zhihu.com/*'],
     hosts: ['www.zhihu.com'],
+    matchesPage: ({ pathname }) => pathname === '/' || /^\/(?:follow|hot)\/?$/.test(pathname),
   },
   x: {
     id: 'x',
@@ -30,6 +32,7 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     mode: 'dom-observer-overlay',
     origins: ['https://x.com/*', 'https://twitter.com/*'],
     hosts: ['x.com', 'twitter.com'],
+    matchesPage: ({ pathname }) => /^\/(?:home|explore(?:\/tabs\/(?:for-you|trending|news|sports|entertainment))?|i\/history|i\/lists(?:\/\d+)?|[A-Za-z0-9_]+\/lists)\/?$/.test(pathname),
   },
   reddit: {
     id: 'reddit',
@@ -43,6 +46,9 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
       'https://reddit.com/*',
     ],
     hosts: ['www.reddit.com', 'old.reddit.com', 'reddit.com'],
+    matchesPage: ({ pathname }) => pathname === '/'
+      || /^\/(?:best|hot|new|top|rising)\/?$/i.test(pathname)
+      || /^\/r\/(?!u_)[a-z0-9_]+(?:\/(?:best|hot|new|top|rising))?\/?$/i.test(pathname),
   },
   v2ex: {
     id: 'v2ex',
@@ -52,6 +58,7 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     mode: 'dom-observer-overlay',
     origins: ['https://www.v2ex.com/*', 'https://v2ex.com/*'],
     hosts: ['www.v2ex.com', 'v2ex.com'],
+    matchesPage: ({ pathname }) => pathname === '/' || /^\/(?:recent|go\/[\w-]+)\/?$/.test(pathname),
   },
   xueqiu: {
     id: 'xueqiu',
@@ -61,6 +68,7 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
     mode: 'dom-observer-overlay',
     origins: ['https://xueqiu.com/*', 'https://www.xueqiu.com/*'],
     hosts: ['xueqiu.com', 'www.xueqiu.com'],
+    matchesPage: ({ pathname }) => pathname === '/' || /^\/(?:today|hots)\/?$/.test(pathname),
   },
   binance: {
     id: 'binance',
@@ -78,18 +86,24 @@ export const SITE_REGISTRY: Record<SiteId, SiteConfig> = {
       'https://www.binance.com/*/square?*',
       'https://www.binance.com/*/square/*',
     ],
-    pathnamePattern: /^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?square(?:\/(?:post|profile|hashtag)\/[^/]+)?\/?$/,
+    matchesPage: ({ pathname }) => /^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?square(?:\/hashtag\/[^/]+)?\/?$/.test(pathname),
   },
   weibo: {
     id: 'weibo',
     displayName: '微博热搜',
     shortName: '微博热搜',
-    hostLabel: 's.weibo.com/top/summary',
+    hostLabel: '主站热搜 / 搜索热搜榜',
     mode: 'dom-observer-overlay',
-    origins: ['https://s.weibo.com/*'],
-    hosts: ['s.weibo.com'],
-    contentMatches: ['https://s.weibo.com/top/summary', 'https://s.weibo.com/top/summary?*', 'https://s.weibo.com/top/summary/*'],
-    pathnamePattern: /^\/top\/summary\/?$/,
+    origins: ['https://s.weibo.com/*', 'https://weibo.com/*', 'https://www.weibo.com/*'],
+    hosts: ['s.weibo.com', 'weibo.com', 'www.weibo.com'],
+    contentMatches: [
+      'https://s.weibo.com/top/summary', 'https://s.weibo.com/top/summary?*', 'https://s.weibo.com/top/summary/*',
+      'https://weibo.com/*', 'https://www.weibo.com/*',
+    ],
+    matchesPage: url => url.hostname === 's.weibo.com'
+      ? /^\/top\/summary\/?$/.test(url.pathname)
+      : /^\/hot\/search\/?$/.test(url.pathname)
+        || (/^\/newlogin\/?$/.test(url.pathname) && url.searchParams.get('tabtype') === 'search'),
   },
 };
 
@@ -111,7 +125,7 @@ export function getSiteOrigins(siteId: SiteId): string[] {
   return [...SITE_REGISTRY[siteId].origins];
 }
 
-export function detectSiteFromUrl(url: string): SiteId | null {
+export function detectSiteFromUrl(url: string, { watchNavigation = false } = {}): SiteId | null {
   if (!url) {
     return null;
   }
@@ -122,8 +136,8 @@ export function detectSiteFromUrl(url: string): SiteId | null {
     }
     const hostname = parsed.hostname.toLowerCase();
     for (const siteId of SITE_IDS) {
-      const { hosts, pathnamePattern } = SITE_REGISTRY[siteId];
-      if (hosts.includes(hostname) && (!pathnamePattern || pathnamePattern.test(parsed.pathname))) {
+      const { hosts, matchesPage } = SITE_REGISTRY[siteId];
+      if (hosts.includes(hostname) && (watchNavigation || matchesPage(parsed))) {
         return siteId;
       }
     }

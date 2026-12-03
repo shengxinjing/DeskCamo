@@ -26,6 +26,7 @@ import type {
   PlatformAdapter,
   RuntimeMessage,
   RuntimeResponse,
+  SettingsPatch,
   SiteId,
 } from '../src/types';
 import { DeskCamoApp } from '../src/ui/DeskCamoApp';
@@ -109,7 +110,7 @@ export default defineContentScript({
   matches: [...ALL_CONTENT_MATCHES],
   runAt: 'document_start',
   main() {
-    const siteId = detectSiteFromUrl(window.location.href);
+    const siteId = detectSiteFromUrl(window.location.href, { watchNavigation: true });
     if (!siteId || window.__DESKCAMO_MOUNTED__) {
       return;
     }
@@ -117,7 +118,8 @@ export default defineContentScript({
     const hasSiteContent = siteId === 'binance' ? hasBinanceSquareContent
       : siteId === 'weibo' ? hasWeiboHotBoard : null;
     let siteReady = !hasSiteContent;
-    const clearPreCloak = siteReady
+    const onFeedPage = () => detectSiteFromUrl(window.location.href) === siteId;
+    const clearPreCloak = siteReady && onFeedPage()
       ? applyPreCloakIfNeeded(document, window, siteId)
       : () => {};
     let preCloakRafId: number | null = null;
@@ -147,6 +149,7 @@ export default defineContentScript({
       ? `${window.location.pathname}${window.location.search}`
       : null;
     let bossActive = false;
+    let bossTemporaryActive = false;
 
     let adapter: PlatformAdapter | null = null;
     let hostEl: HTMLDivElement | null = null;
@@ -156,7 +159,7 @@ export default defineContentScript({
 
     const tabMask = new TabMaskController(document);
     const applyHostAttributes = createHostAttributeSetter(siteId);
-    const handleUpdateSettings = async (partial: Partial<DeskCamoSettings>) => {
+    const handleUpdateSettings = async (partial: SettingsPatch) => {
       const { skin, ...other } = partial;
       if (skin) await setSiteSkin(siteId, skin);
       if (Object.keys(other).length) await updateSettings(other);
@@ -165,9 +168,12 @@ export default defineContentScript({
     const isCurrentlyActive = (): boolean => {
       if (
         !siteReady || permissionRevoked ||
-        (hasSiteContent && detectSiteFromUrl(window.location.href) !== siteId)
+        (!onFeedPage() && !adapter?.isReadingRequestedComments?.())
       ) {
         return false;
+      }
+      if (bossTemporaryActive && bossActive) {
+        return true;
       }
       if (activeOverride !== null) {
         return activeOverride;
@@ -225,6 +231,7 @@ export default defineContentScript({
 
       if (!active) {
         bossActive = false;
+        bossTemporaryActive = false;
         bossKey.setEnabled(false);
         if (lastTabMaskState !== 'restored') {
           lastTabMaskState = 'restored';
@@ -265,7 +272,12 @@ export default defineContentScript({
       if (!isCurrentlyActive()) {
         return;
       }
-      bossActive = !bossActive;
+      if (bossActive) {
+        bossActive = false;
+        bossTemporaryActive = false;
+      } else {
+        bossActive = true;
+      }
       renderUi();
     };
 
@@ -288,27 +300,31 @@ export default defineContentScript({
         lastSiteEnabled = nextSiteEnabled;
         lastPagePaused = nextPagePaused;
         activeOverride = null;
+        bossTemporaryActive = false;
       }
       settingsLoaded = true;
       currentSettings = nextSettings;
-      savePreCloakHint(window, siteId, nextSettings);
+      if (!hasSiteContent) savePreCloakHint(window, siteId, nextSettings);
       renderUi();
       releasePreCloak(isCurrentlyActive());
     };
 
-    const siteReadyObserver = !hasSiteContent ? null : new MutationObserver(() => {
-      if (hasSiteContent(document)) {
-        siteReady = true;
-        siteReadyObserver?.disconnect();
-        renderUi();
+    const siteReadyObserver = hasSiteContent ? new MutationObserver(() => {
+      if (!hasSiteContent(document)) return;
+      siteReady = true;
+      siteReadyObserver?.disconnect();
+      renderUi();
+    }) : null;
+    const checkSiteContent = () => {
+      if (!hasSiteContent || !siteReadyObserver) return;
+      siteReadyObserver.disconnect();
+      const supported = onFeedPage();
+      siteReady = supported && hasSiteContent(document);
+      if (supported && !siteReady) {
+        siteReadyObserver.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'href'] });
       }
-    });
-    if (siteReadyObserver && hasSiteContent) {
-      siteReady = hasSiteContent(document);
-      if (!siteReady) {
-        siteReadyObserver.observe(document, { childList: true, subtree: true });
-      }
-    }
+    };
+    checkSiteContent();
 
     void getSettings(siteId)
       .then(applySettings)
@@ -333,6 +349,8 @@ export default defineContentScript({
         return;
       }
       lastHref = window.location.href;
+      checkSiteContent();
+      if (!onFeedPage()) releasePreCloak(false);
       const nextPathKey = `${window.location.pathname}${window.location.search}`;
       if (hasRawViewBypass(window.location.href)) {
         rawBypassPath = nextPathKey;
@@ -346,6 +364,7 @@ export default defineContentScript({
       if (activeOverride !== null) {
         activeOverride = null;
       }
+      bossTemporaryActive = false;
       if (isCurrentlyActive() !== lastRenderedActive) {
         renderUi();
       }
@@ -380,23 +399,30 @@ export default defineContentScript({
           injected: isCurrentlyActive(),
           bossActive,
           permissionRevoked,
+          readingComments: Boolean(adapter?.isReadingRequestedComments?.()),
         });
         return false;
       }
 
       if (message.type === 'TOGGLE_BOSS_KEY') {
-        if (!isCurrentlyActive()) {
-          permissionRevoked = false;
-          rawBypassPath = null;
-          activeOverride = true;
+        if (bossActive) {
+          bossActive = false;
+          bossTemporaryActive = false;
+        } else {
+          if (!isCurrentlyActive()) {
+            permissionRevoked = false;
+            rawBypassPath = null;
+            bossTemporaryActive = true;
+          }
+          bossActive = true;
         }
-        bossActive = !bossActive;
         renderUi();
         sendResponse({
           ok: true,
           injected: isCurrentlyActive(),
           bossActive,
           permissionRevoked,
+          readingComments: Boolean(adapter?.isReadingRequestedComments?.()),
         });
         return false;
       }
@@ -406,6 +432,7 @@ export default defineContentScript({
           typeof message.active === 'boolean'
             ? message.active
             : !isCurrentlyActive();
+        bossTemporaryActive = false;
         if (nextActive) {
           permissionRevoked = false;
           rawBypassPath = null;
@@ -419,6 +446,7 @@ export default defineContentScript({
           injected: isCurrentlyActive(),
           bossActive,
           permissionRevoked,
+          readingComments: Boolean(adapter?.isReadingRequestedComments?.()),
         });
         return false;
       }
@@ -432,6 +460,7 @@ export default defineContentScript({
           permissionRevoked = true;
           activeOverride = false;
           bossActive = false;
+          bossTemporaryActive = false;
           renderUi();
         }
         sendResponse({
@@ -471,6 +500,10 @@ export default defineContentScript({
     const handlePageHide = (event: PageTransitionEvent) => {
       releasePreCloak(false);
       if (event.persisted) {
+        if (bossTemporaryActive) {
+          bossActive = false;
+        }
+        bossTemporaryActive = false;
         bossKey.setEnabled(false);
         tabMask.restore();
         lastTabMaskState = 'restored';
@@ -478,6 +511,7 @@ export default defineContentScript({
         applyHostAttributes(false, false, currentSettings);
         return;
       }
+      bossTemporaryActive = false;
       destroyAll();
     };
 

@@ -1,9 +1,9 @@
 # DeskCamo Privacy Policy / 隐私政策
 
-**Effective Date:** December 1, 2026  
+**Effective Date:** December 3, 2026  
 **Extension Name:** DeskCamo - Code & Sheet Reading Theme (`DeskCamo 工位迷彩服`)  
 **Repository:** [https://github.com/shengxinjing/DeskCamo](https://github.com/shengxinjing/DeskCamo)  
-**Hosted Policy Page:** [https://shengxinjing.github.io/DeskCamo/privacy.html](https://shengxinjing.github.io/DeskCamo/privacy.html)
+**Hosted Policy Page:** [https://github.com/shengxinjing/DeskCamo/blob/main/PRIVACY.md](https://github.com/shengxinjing/DeskCamo/blob/main/PRIVACY.md)
 
 ---
 
@@ -23,11 +23,12 @@ DeskCamo does **not** collect, log, or transmit:
 - Analytics, crash telemetry, usage statistics, or advertising identifiers
 - Financial, payment, location, or health information
 
-### 3. Zero Network Requests & Zero Remote Code
+### 3. Zero Extension Network Requests & Zero Remote Code
 
-- DeskCamo operates with **zero backend servers**, **zero external API calls**, and **zero third-party analytics SDKs**.
+- DeskCamo operates with **zero developer-backend servers**, **zero analytics SDKs**, and **zero private API calls**.
 - The extension runtime contains no `fetch()`, `XMLHttpRequest`, `WebSocket`, or `navigator.sendBeacon()` calls (verified by automated compliance tests in `tests/compliance.test.ts`).
 - DeskCamo only reads DOM elements already rendered in your active browser tab on websites you explicitly enable, and renders a local Shadow DOM reading theme (Dark IDE or Cloud Sheet) directly in your browser.
+- Embedded images and videos are collapsed by default. When you choose to preview or reveal embedded media inside the reading view, your browser loads the original page-supplied media URLs directly from that website's own media CDN, just as on the native page.
 - All extension code is bundled locally inside the Chrome Web Store package. No remote code is fetched or executed.
 
 ### 4. Local-Only Browser Storage (`chrome.storage.local`)
@@ -54,7 +55,7 @@ DeskCamo follows the principle of least privilege and does **not** request `<all
   - `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`
   - `https://www.v2ex.com/*`, `https://v2ex.com/*`
   - `https://xueqiu.com/*`, `https://www.xueqiu.com/*`
-  - `https://s.weibo.com/*` (Weibo Hot Search ranking only)
+  - `https://weibo.com/*`, `https://www.weibo.com/*`, `https://s.weibo.com/*` (desktop navigation detection and Hot Search ranking views)
   - `https://www.binance.com/*` (the extension runs only on supported Square reading pages)
 
 ### 6. Your Control & Data Deletion
@@ -80,7 +81,7 @@ For privacy questions or security reports, please open an issue at:
 
 ## 中文版（简体中文）
 
-**生效日期：** 2026 年 12 月 1 日  
+**生效日期：** 2026 年 12 月 3 日  
 **扩展名称：** DeskCamo 工位迷彩服 - 极简代码与表格阅读皮肤
 
 ### 1. 核心承诺
@@ -97,11 +98,12 @@ DeskCamo **不收集、不记录、不上传**以下任何信息：
 - 统计埋点、崩溃遥测、使用分析或广告标识符
 - 支付、位置或健康等任何敏感信息
 
-### 3. 零网络请求与零远程代码
+### 3. 扩展零网络请求与零远程代码
 
-- 本扩展**无后端服务器、无外部 API 请求、无第三方统计 SDK**。
+- 本扩展**无开发者后端服务器、无第三方统计 SDK、无平台私有接口调用**。
 - 扩展运行时代码中不包含任何 `fetch()`、`XMLHttpRequest`、`WebSocket` 或 `navigator.sendBeacon()` 调用（并由仓库内自动化合规测试 `tests/compliance.test.ts` 持续校验）。
 - 扩展仅在您主动开启的受支持网站上，读取浏览器当前标签页已渲染的页面 DOM 结构，在本地 Shadow DOM 中渲染极简代码编辑器（Dark IDE）或表格（Cloud Sheet）阅读视图。
+- 信息流中的图片与视频默认处于折叠状态；当您主动选择微窥或展开内嵌媒体时，浏览器会像访问原生页面一样直接从该网站自身的媒体 CDN 加载页面原链接。
 - 所有脚本均随扩展安装包完整打包并在本地执行，不加载或执行任何远程代码。
 
 ### 4. 仅限本地存储的配置数据（`chrome.storage.local`）
@@ -128,7 +130,7 @@ DeskCamo 严格遵循最小权限原则，**绝不申请 `<all_urls>` 宽泛权�
   - `https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`
   - `https://www.v2ex.com/*`、`https://v2ex.com/*`
   - `https://xueqiu.com/*`、`https://www.xueqiu.com/*`
-  - `https://s.weibo.com/*`（仅用于微博热搜榜）
+  - `https://weibo.com/*`、`https://www.weibo.com/*`、`https://s.weibo.com/*`（在主站识别进入热搜的导航，仅在热搜榜显示阅读视图）
   - `https://www.binance.com/*`（扩展仅在受支持的币安广场阅读页面运行）
 
 ### 6. 数据控制与清除方式

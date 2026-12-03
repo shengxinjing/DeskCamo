@@ -1,3 +1,4 @@
+import { detectSiteFromUrl } from '../config/sites';
 import type {
   MediaMode,
   PlatformAdapter,
@@ -38,12 +39,6 @@ const SCAN_THROTTLE_MS = 240;
 const LOAD_MORE_COOLDOWN_MS = 450;
 const TAB_SWITCH_GUARD_MS = 2500;
 const MAX_COMMENTS_PER_POST = 60;
-
-const ALLOWED_HOSTNAMES = new Set([
-  'www.reddit.com',
-  'old.reddit.com',
-  'reddit.com',
-]);
 
 const BLOCK_CHILD_SELECTOR = 'p, li, blockquote, pre, h1, h2, h3, h4';
 const IGNORED_BODY_SELECTOR = 'style, script, button';
@@ -450,10 +445,7 @@ export class RedditAdapter implements PlatformAdapter {
   }
 
   matches(url: URL): boolean {
-    if (url.protocol !== 'https:') {
-      return false;
-    }
-    return ALLOWED_HOSTNAMES.has(url.hostname.toLowerCase());
+    return detectSiteFromUrl(url.href) === this.id;
   }
 
   getActiveTabKey(): string {

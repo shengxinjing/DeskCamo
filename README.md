@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logos/busykoi/logo-512.png" width="120" height="120" alt="DeskCamo Logo" />
+  <img src="store/chrome-web-store/assets/icon-store-512.png" width="120" height="120" alt="DeskCamo Logo" />
 </p>
 
 <h1 align="center">DeskCamo</h1>
@@ -41,7 +41,7 @@ Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo 
   - **Boss Key (`Alt+V` or double-tap `Esc`)**: Instantly switches to a full-screen work view (built-in TypeScript utility code or Q4 metrics sheet, plus local custom templates).
   - **Dynamic Tab Masking**: Replaces `document.title` and favicon with a neutral workspace title and SVG icon, automatically re-guarding against SPA title/icon mutations and restoring originals on pause.
 - **Strict Zero-API Dual-Mode Architecture**
-  - **Mode B (`dom-observer-overlay`) for `zhihu.com`, `x.com`, `reddit.com` (`www.reddit.com` / `old.reddit.com`), `v2ex.com`, & `xueqiu.com`**: Uses a throttled `MutationObserver` to extract rendered DOM posts into an isolated Shadow DOM Dark IDE / Cloud Sheet workspace (avoiding layout breaks on virtualized timelines and CSS-conflict drift on complex feeds), syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, bookmarks, expand/collapse, and comments.
+  - **Mode B (`dom-observer-overlay`) for `zhihu.com`, `x.com`, `reddit.com` (`www.reddit.com` / `old.reddit.com`), `v2ex.com`, `xueqiu.com`, `binance.com/square`, & `weibo.com / s.weibo.com`**: Uses a throttled `MutationObserver` to extract rendered DOM posts into an isolated Shadow DOM Dark IDE / Cloud Sheet workspace (avoiding layout breaks on virtualized timelines and CSS-conflict drift on complex feeds), syncs scrolling for pagination, and forwards native `.click()` actions for tabs, likes, bookmarks, expand/collapse, and comments.
   - **Mode A (`css-skin`) for planned lightweight static sites (Hacker News / LINUX DO)**: Scoped CSS skin + Shadow DOM workspace frame preserving native feed layout and interactions.
 - **100% Free & Open Source**
   - No accounts, no subscriptions, no popups - only a minimal status-bar entry for open-source links.
@@ -56,7 +56,7 @@ Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo 
 2. Open `chrome://extensions` in your browser (or `edge://extensions` on Edge).
 3. Turn on **Developer mode** in the top-right corner.
 4. Click **Load unpacked** and select the extracted folder.
-5. Click the browser toolbar puzzle icon and **pin** the DeskCamo fish icon for quick access.
+5. Click the browser toolbar puzzle icon and **pin** the DeskCamo icon for quick access.
 
 ### Option 2: Build from Source (For Developers)
 
@@ -69,17 +69,19 @@ pnpm test
 pnpm build
 ```
 
-Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `release/chrome-mv3`. Run `pnpm zip` to create a distributable archive.
+Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `release/chrome-mv3`. The same `pnpm build` command also outputs the distributable archive at `release/deskcamo-*-chrome.zip`.
 
 ## How to Use
 
-1. **Authorize a site on demand**: Visit `https://www.zhihu.com/`, `https://x.com/home`, `https://www.reddit.com/` (`old.reddit.com` also supported), `https://www.v2ex.com/`, `https://xueqiu.com/`, or `https://www.binance.com/zh-CN/square`, click the DeskCamo icon in your toolbar, and click **Authorize & Enable**. Chrome only prompts for that specific site.
+1. **Enable a site on demand**: Visit any of the 7 supported sites (`https://www.zhihu.com/`, `https://x.com/home`, `https://www.reddit.com/` or `https://old.reddit.com/`, `https://www.v2ex.com/`, `https://xueqiu.com/`, `https://www.binance.com/zh-CN/square`, or `https://weibo.com/hot/search` / `https://s.weibo.com/top/summary` - `v2ex.com` and `s.weibo.com/top/summary` work immediately with zero login), click the DeskCamo icon in your toolbar, and toggle the site switch ON or click **开启皮肤** (Enable theme) in the current-site card. Accept Chrome's one-time site access prompt for that domain.
 2. **Switch skins & code templates**: Toggle between **Dark IDE** and **Cloud Sheet** from the popup or the in-page workspace bar. DeskCamo remembers the view for each site. Sites without a saved view use your existing default. In Dark IDE, switch between `TS`, `Python`, `Go`, and `JSON` templates with one click.
-3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X, plus native feeds, 7x24, and category/stock tabs on Reddit, V2EX, and Xueqiu). Native likes, bookmarks, comments, and expansion work as usual.
+3. **Browse native feeds & tabs**: Click the top Editor Tabs / left Explorer tree (Dark IDE) or bottom Sheet Tabs (Cloud Sheet) to switch native categories (`Recommend / Follow / Hot` on Zhihu, `For You / Following / Lists` on X, plus native feeds, 7x24, hashtag feeds, and ranking tabs across Reddit, V2EX, Xueqiu, Binance Square, and Weibo Hot Search). Native likes, bookmarks, comments, and expansion work as usual.
 4. **Control images & videos**: Media is collapsed and videos are muted/paused by default. Hold `Shift` and hover any media badge to view a `160px` grayscale peek preview (release `Shift` to hide instantly), or click `Media: Collapsed` to switch to `Visible`.
-5. **Use Boss Key & pause anytime**: Press `Alt + V` or double-tap `Esc` to switch immediately to the neutral work screen (you can paste your own sanitized code or CSV rows in the popup's **Custom Boss Screen** panel). To restore the original site, click **Pause current tab** or revoke access in the popup / browser extension settings.
+5. **Use Boss Key & pause anytime**: Press `Alt + V` or double-tap `Esc` to switch immediately to the neutral work screen (you can paste your own sanitized code or CSV rows in the popup's **Custom Boss Screen** panel). Click **Pause site** to keep the original view across pages, tabs, and reloads until you resume the site. Choose **Pause this page only** for one page.
 
 ## Supported Sites & Roadmap
+
+DeskCamo automatically applies skins on supported feeds and rankings. Profiles, settings, and directly opened posts use the original site view.
 
 On X, click **Comments** under a post in Dark IDE or the underlined **R** count in Cloud Sheet. Replies appear in the bottom panel or the right inspector. Select **Return to reading** to resume the feed.
 
@@ -88,10 +90,10 @@ On X, click **Comments** under a post in Dark IDE or the underlined **R** count 
 | `zhihu.com` (Zhihu) | Mode B (`dom-observer-overlay`) | Recommend / Follow / Hot | Supported |
 | `x.com` (X) | Mode B (`dom-observer-overlay`) | For You / Following / Lists | Supported |
 | `reddit.com` (`www.reddit.com` / `old.reddit.com`) | Mode B (`dom-observer-overlay`) | Native feed & sort tabs | Supported |
-| `v2ex.com` (V2EX) | Mode B (`dom-observer-overlay`) | Native node & hot tabs | Supported |
-| `xueqiu.com` (Xueqiu) | Mode B (`dom-observer-overlay`) | Native feed, 7x24 & stock tabs | Supported |
-| Weibo Hot Search (`s.weibo.com/top/summary`) | Mode B | Ranked topics, heat and original topic links | Preview |
-| Binance Square (`binance.com/square`) | Mode B (`dom-observer-overlay`) | Square feed tabs and post threads | Preview |
+| `v2ex.com` (V2EX) | Mode B (`dom-observer-overlay`) | Native node & hot tabs (no login needed) | Supported |
+| `xueqiu.com` (Xueqiu) | Mode B (`dom-observer-overlay`) | Home feed, 7x24 & hot lists | Supported |
+| `binance.com/square` (Binance Square) | Mode B (`dom-observer-overlay`) | Square feed tabs & hashtag feeds | Supported |
+| `weibo.com / s.weibo.com` (Weibo Hot Search) | Mode B (`dom-observer-overlay`) | Ranked topics, heat & original topic links (no login on `s.weibo.com/top/summary`) | Supported |
 | Hacker News / LINUX DO | Mode A (`css-skin`) | Site categories / Hot | Planned (Phase 2) |
 
 ## Keyboard Shortcuts
@@ -114,9 +116,9 @@ DeskCamo requests the minimum Chrome Manifest V3 permissions required and never 
 | `storage` | Save skin, template, privacy shield toggles, local bookmarks, and read markers locally in `chrome.storage.local` |
 | `activeTab` | Apply or pause the reading skin on the current tab when clicked from the popup |
 | `scripting` | Dynamically register/inject the content script only for sites you explicitly authorize |
-| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`, `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`, `https://www.v2ex.com/*`, `https://v2ex.com/*`, `https://xueqiu.com/*`, `https://www.xueqiu.com/*`, `https://www.binance.com/*` for Square reading pages, `https://s.weibo.com/*` for Hot Search) |
+| `optional_host_permissions` | Requested strictly on demand when you enable a site (`https://www.zhihu.com/*`, `https://x.com/*`, `https://twitter.com/*`, `https://www.reddit.com/*`, `https://old.reddit.com/*`, `https://reddit.com/*`, `https://www.v2ex.com/*`, `https://v2ex.com/*`, `https://xueqiu.com/*`, `https://www.xueqiu.com/*`, `https://www.binance.com/*` for Square reading pages, `https://weibo.com/*`, `https://www.weibo.com/*`, and `https://s.weibo.com/*` for Hot Search) |
 
-Zero requests to any external backend or platform private API. Zero cookies or browsing history collected.
+The extension itself makes zero external backend, analytics, or private API requests (`fetch`, `XMLHttpRequest`, `WebSocket`, and `sendBeacon` are absent from the runtime). When you choose to preview or reveal embedded images or videos inside the reading view, your browser loads the original page-supplied media URLs directly from the site's own CDN, just as on the native page. Zero cookies or browsing history are collected.
 
 ## Development Commands
 
@@ -124,8 +126,7 @@ Zero requests to any external backend or platform private API. Zero cookies or b
 pnpm dev        # Start WXT development server with HMR
 pnpm typecheck  # Run TypeScript type check
 pnpm test       # Run Vitest unit & compliance suite
-pnpm build      # Build production extension to release/chrome-mv3
-pnpm zip        # Package Chrome Web Store / GitHub Release zip
+pnpm build      # Auto-bump the last version segment, build release/chrome-mv3, and zip release/deskcamo-*-chrome.zip (pass -- --no-bump to keep version unchanged)
 ```
 
 ## Project Structure
@@ -137,7 +138,7 @@ DeskCamo/
 │   ├── deskcamo.content.ts    # Shadow DOM mount, tab mask, boss key, SPA & bfcache hooks
 │   └── popup/                 # Extension toolbar popup UI
 ├── src/
-│   ├── adapters/              # PlatformAdapter implementations (zhihu.ts, x.ts, reddit.ts, v2ex.ts, xueqiu.ts, utils.ts)
+│   ├── adapters/              # PlatformAdapter implementations (zhihu.ts, x.ts, reddit.ts, v2ex.ts, xueqiu.ts, binance.ts, weibo.ts, utils.ts)
 │   ├── config/                # Brand copy & single-source site registry
 │   ├── core/                  # Storage, code templates, tab mask, boss key detector
 │   ├── styles/                # Shadow DOM styles & scoped Zhihu host CSS

@@ -47,13 +47,13 @@ function text(node: HTMLElement | null): string {
 }
 
 function postIdFromPath(path: string): string | undefined {
-  return path.match(/\/square\/post\/(\d+)\/?$/)?.[1];
+  return path.match(/^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?square\/post\/(\d+)\/?$/)?.[1];
 }
 
 function localPostUrl(anchor: HTMLAnchorElement, pageUrl: URL): URL | null {
   try {
     const url = new URL(anchor.getAttribute('href') ?? '', pageUrl);
-    return url.origin === pageUrl.origin && detectSiteFromUrl(url.href) === 'binance'
+    return url.origin === pageUrl.origin
       && postIdFromPath(url.pathname) ? url : null;
   } catch {
     return null;

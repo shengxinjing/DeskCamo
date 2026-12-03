@@ -7,7 +7,7 @@ import {
   getSettings,
   isPagePaused,
   subscribeSettings,
-  updateSettings,
+  applySettingsWrite,
 } from '../src/core/storage';
 import type { RuntimeMessage, RuntimeResponse, SiteId } from '../src/types';
 
@@ -31,7 +31,9 @@ async function computeRegisteredSitesAndMatches(): Promise<{
   );
   const matches = sites.flatMap((siteId) => {
     const config = getSiteConfig(siteId);
-    return config.contentMatches ?? config.origins.filter((origin) => origins.includes(origin));
+    return (config.contentMatches ?? config.origins).filter(pattern =>
+      origins.includes(new URL(pattern).origin + '/*'),
+    );
   });
   return { sites, matches };
 }
@@ -101,18 +103,10 @@ export async function handlePermissionsRemoved(
   );
 
   if (sitesToDisable.length > 0) {
-    const current = await getSettings();
-    const nextEnabledSites = { ...current.enabledSites };
-    let changed = false;
-    for (const siteId of sitesToDisable) {
-      if (nextEnabledSites[siteId]) {
-        nextEnabledSites[siteId] = false;
-        changed = true;
-      }
-    }
-    if (changed) {
-      await updateSettings({ enabledSites: nextEnabledSites });
-    }
+    await applySettingsWrite({
+      type: 'UPDATE_SETTINGS',
+      patch: { enabledSites: Object.fromEntries(sitesToDisable.map(id => [id, false])) },
+    });
   }
 
   if (revokedOrigins.length > 0) {
@@ -147,17 +141,39 @@ async function pingContentScript(
   }
 }
 
-async function ensureInjected(tabId: number): Promise<boolean> {
+async function ensureInjected(tabId: number): Promise<void> {
   const ping = await pingContentScript(tabId);
   if (ping?.ok) {
-    return false;
+    return;
   }
 
   await chrome.scripting.executeScript({
     target: { tabId },
     files: [CONTENT_SCRIPT_FILE],
   });
-  return true;
+}
+
+async function activateOrInjectTab(
+  tabId: number,
+  siteId?: SiteId,
+): Promise<void> {
+  const ping = await pingContentScript(tabId);
+  if (ping?.ok) {
+    if (ping.permissionRevoked) {
+      await chrome.tabs.sendMessage(tabId, {
+        type: 'INJECT_ACTIVE_TAB',
+        tabId,
+        ...(siteId ? { siteId } : {}),
+        active: true,
+      } satisfies RuntimeMessage);
+    }
+    return;
+  }
+
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: [CONTENT_SCRIPT_FILE],
+  });
 }
 
 async function injectMatchingOpenTabs(): Promise<void> {
@@ -175,25 +191,11 @@ async function injectMatchingOpenTabs(): Promise<void> {
       if (typeof tab.id !== 'number') {
         return;
       }
-      if (!tab.url || !detectSiteFromUrl(tab.url) || isPagePaused(settings.pausedPages, tab.url)) {
+      if (!tab.url || !detectSiteFromUrl(tab.url, { watchNavigation: true }) || isPagePaused(settings.pausedPages, tab.url)) {
         return;
       }
       try {
-        const ping = await pingContentScript(tab.id);
-        if (ping?.ok) {
-          if (ping.permissionRevoked) {
-            await chrome.tabs.sendMessage(tab.id, {
-              type: 'INJECT_ACTIVE_TAB',
-              tabId: tab.id,
-              active: true,
-            } satisfies RuntimeMessage);
-          }
-          return;
-        }
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: [CONTENT_SCRIPT_FILE],
-        });
+        await activateOrInjectTab(tab.id);
       } catch {
         // Ignore restricted or discarded tabs.
       }
@@ -204,6 +206,9 @@ async function injectMatchingOpenTabs(): Promise<void> {
 async function handleRuntimeMessage(
   message: RuntimeMessage,
 ): Promise<RuntimeResponse> {
+  if (message.type === 'UPDATE_SETTINGS' || message.type === 'UPDATE_READ_POSTS') {
+    return { ok: true, settings: await applySettingsWrite(message) };
+  }
   if (message.type === 'SYNC_SITE_REGISTRATION') {
     const registeredSites = await syncDynamicContentScripts();
     await injectMatchingOpenTabs();
@@ -222,10 +227,7 @@ async function handleRuntimeMessage(
         return { ok: true, injected: false, bossActive: false };
       }
     }
-    const newlyInjected = await ensureInjected(message.tabId);
-    if (newlyInjected) {
-      return { ok: true, injected: true };
-    }
+    await ensureInjected(message.tabId);
     const response = (await chrome.tabs.sendMessage(
       message.tabId,
       message,
@@ -257,6 +259,23 @@ async function handleRuntimeMessage(
 }
 
 export default defineBackground(() => {
+  // Some hosts register only in a subdirectory. A same-document navigation
+  // into that directory does not run a registered document_start script.
+  chrome.tabs.onUpdated.addListener((tabId, change) => {
+    const url = change.url;
+    if (!url) return;
+    const site = detectSiteFromUrl(url);
+    if (!site || !getSiteConfig(site).contentMatches) return;
+    const origin = new URL(url).origin + '/*';
+    if (getSiteConfig(site).contentMatches?.includes(origin)) return;
+    void Promise.all([getSettings(site), chrome.permissions.contains({ origins: [origin] })])
+      .then(([settings, granted]) => {
+        if (granted && settings.enabledSites[site] && !isPagePaused(settings.pausedPages, url)) {
+          return activateOrInjectTab(tabId, site);
+        }
+      }).catch(() => { /* The tab may already have navigated or closed. */ });
+  });
+
   chrome.runtime.onInstalled.addListener(() => {
     void syncDynamicContentScripts();
   });

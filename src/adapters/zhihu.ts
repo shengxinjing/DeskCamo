@@ -1,3 +1,4 @@
+import { detectSiteFromUrl } from '../config/sites';
 import type {
   MediaMode,
   PlatformAdapter,
@@ -554,10 +555,7 @@ export class ZhihuAdapter implements PlatformAdapter {
   }
 
   matches(url: URL): boolean {
-    if (url.protocol !== 'https:') {
-      return false;
-    }
-    return url.hostname.toLowerCase() === 'www.zhihu.com';
+    return detectSiteFromUrl(url.href) === this.id;
   }
 
   getActiveTabKey(): string {

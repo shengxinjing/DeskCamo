@@ -1,3 +1,5 @@
+import { version as packageVersion } from '../../package.json';
+
 export interface BrandLinkItem {
   id: string;
   label: string;
@@ -74,7 +76,7 @@ export const AUTHOR_PROFILE = {
 export const BRAND_CONFIG = {
   name: 'DeskCamo',
   zhName: '工位迷彩服',
-  version: '0.1.0',
+  version: packageVersion,
   taglineZh: '100% 免费开源 · 零接口纯本地',
   taglineEn: '100% Free & Open Source · Zero-API Local Only',
   followButtonLabelZh: '关于作者',

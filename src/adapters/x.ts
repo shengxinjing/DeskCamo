@@ -1,3 +1,4 @@
+import { detectSiteFromUrl } from '../config/sites';
 import {
   isDirectPlayableVideoUrl,
   isGifVideoUrl,
@@ -52,6 +53,14 @@ const DEFAULT_X_TABS: SiteTab[] = [
 
 function isHistoryPath(pathname: string): boolean {
   return pathname === '/i/history' || pathname.startsWith('/i/history/');
+}
+
+const X_DETAIL_ROUTE_RE =
+  /^\/(?:[A-Za-z0-9_]+\/(?:status|article)|i\/web\/status|i\/articles|article)\/(\d+)\/?$/;
+
+export function parseXDetailRouteId(pathname: string): string | null {
+  const match = pathname.match(X_DETAIL_ROUTE_RE);
+  return match?.[1] ?? null;
 }
 
 const SCAN_THROTTLE_MS = 240;
@@ -1347,11 +1356,7 @@ export class XAdapter implements PlatformAdapter {
   }
 
   matches(url: URL): boolean {
-    if (url.protocol !== 'https:') {
-      return false;
-    }
-    const host = url.hostname.toLowerCase();
-    return host === 'x.com' || host === 'twitter.com';
+    return detectSiteFromUrl(url.href) === this.id;
   }
 
   getActiveTabKey(): string {
@@ -1747,6 +1752,12 @@ export class XAdapter implements PlatformAdapter {
       }
     }
     this.emitPostsIfChanged();
+  }
+
+  isReadingRequestedComments(): boolean {
+    const target = this.commentRequest;
+    if (!target) return false;
+    return parseXDetailRouteId(this.getLocationPathname()) === target.id;
   }
 
   returnFromComments(): void {
@@ -2323,14 +2334,7 @@ export class XAdapter implements PlatformAdapter {
   }
 
   private getDetailFocalStatusId(): string | null {
-    try {
-      const match = this.win.location.pathname.match(
-        /\/(?:status|articles?)\/(\d+)/,
-      );
-      return match?.[1] ?? null;
-    } catch {
-      return null;
-    }
+    return parseXDetailRouteId(this.getLocationPathname());
   }
 
   private findLiveArticle(postId: string): HTMLElement | null {

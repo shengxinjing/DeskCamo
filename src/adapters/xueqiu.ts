@@ -1,3 +1,4 @@
+import { detectSiteFromUrl } from '../config/sites';
 import type {
   MediaMode,
   PlatformAdapter,
@@ -39,8 +40,6 @@ const LOAD_MORE_COOLDOWN_MS = 450;
 const TAB_SWITCH_GUARD_MS = 2500;
 const MAX_COMMENTS_PER_POST = 60;
 const MAX_TAGS_PER_POST = 4;
-
-const ALLOWED_HOSTNAMES = new Set(['xueqiu.com', 'www.xueqiu.com']);
 
 const CANONICAL_HOME_TABS: SiteTab[] = [
   { key: 'hot', label: '热门', kind: 'hot' },
@@ -748,10 +747,7 @@ export class XueqiuAdapter implements PlatformAdapter {
   }
 
   matches(url: URL): boolean {
-    if (url.protocol !== 'https:') {
-      return false;
-    }
-    return ALLOWED_HOSTNAMES.has(url.hostname.toLowerCase());
+    return detectSiteFromUrl(url.href) === this.id;
   }
 
   getActiveTabKey(): string {

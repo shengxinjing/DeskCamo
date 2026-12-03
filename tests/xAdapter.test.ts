@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VideoMuteGuard } from '../src/adapters/utils';
-import { XAdapter } from '../src/adapters/x';
+import { parseXDetailRouteId, XAdapter } from '../src/adapters/x';
 import type { UnifiedPost } from '../src/types';
 
 function createTweetElement(options: {
@@ -1571,5 +1571,53 @@ describe('XAdapter (Mode B dom-observer-overlay)', () => {
     ]);
 
     stop();
+  });
+
+  it('matches all supported X detail routes consistently in parseXDetailRouteId and isReadingRequestedComments', () => {
+    expect(parseXDetailRouteId('/alice/status/4242')).toBe('4242');
+    expect(parseXDetailRouteId('/alice/status/4242/')).toBe('4242');
+    expect(parseXDetailRouteId('/alice/article/4242')).toBe('4242');
+    expect(parseXDetailRouteId('/i/web/status/4242')).toBe('4242');
+    expect(parseXDetailRouteId('/i/articles/4242')).toBe('4242');
+    expect(parseXDetailRouteId('/article/4242')).toBe('4242');
+    expect(parseXDetailRouteId('/article/4242/')).toBe('4242');
+    expect(parseXDetailRouteId('/alice/status/4242/photo/1')).toBeNull();
+    expect(parseXDetailRouteId('/home')).toBeNull();
+    expect(parseXDetailRouteId('/alice/lists')).toBeNull();
+
+    window.history.replaceState({}, '', '/home');
+    const focal = createTweetElement({
+      id: '4242',
+      name: 'Alice',
+      handle: '@alice',
+      body: 'Article post',
+    });
+    mainEl.append(focal);
+    focal.querySelector('time')!.parentElement!.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.history.pushState({}, '', '/article/4242');
+    });
+
+    const adapter = new XAdapter(document, window);
+    const stop = adapter.start(() => {});
+    try {
+      expect(adapter.isReadingRequestedComments()).toBe(false);
+      adapter.loadComments('4242');
+      expect(adapter.isReadingRequestedComments()).toBe(true);
+
+      window.history.replaceState({}, '', '/alice/article/4242/');
+      expect(adapter.isReadingRequestedComments()).toBe(true);
+
+      window.history.replaceState({}, '', '/i/articles/4242');
+      expect(adapter.isReadingRequestedComments()).toBe(true);
+
+      window.history.replaceState({}, '', '/article/9999');
+      expect(adapter.isReadingRequestedComments()).toBe(false);
+
+      window.history.replaceState({}, '', '/home');
+      expect(adapter.isReadingRequestedComments()).toBe(false);
+    } finally {
+      stop();
+    }
   });
 });

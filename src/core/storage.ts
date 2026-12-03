@@ -4,6 +4,10 @@ import type {
   DeskCamoSettings,
   LocalBookmark,
   MediaMode,
+  ReadPostDelta,
+  RuntimeResponse,
+  SettingsPatch,
+  SettingsWrite,
   SheetDensity,
   SiteId,
   SkinMode,
@@ -307,11 +311,48 @@ async function persistSettings(
   return cloneSettings(next);
 }
 
-export function updateSettings(
-  partial: Partial<DeskCamoSettings>,
+// All extension contexts share the service worker's queue for the settings object.
+async function requestSettingsWrite(message: SettingsWrite): Promise<DeskCamoSettings> {
+  if (!hasChromeStorage() || !chrome.runtime?.sendMessage) {
+    return applySettingsWrite(message);
+  }
+  const result: RuntimeResponse = await chrome.runtime.sendMessage(message);
+  if (!result?.ok || !result.settings) throw new Error(result?.error ?? 'Could not save settings');
+  return result.settings;
+}
+
+export function updateSettings(patch: SettingsPatch) {
+  return requestSettingsWrite({ type: 'UPDATE_SETTINGS', patch });
+}
+
+export function updateReadPostIds(delta: ReadPostDelta) {
+  return requestSettingsWrite({ type: 'UPDATE_READ_POSTS', delta });
+}
+
+export function applySettingsWrite(message: SettingsWrite): Promise<DeskCamoSettings> {
+  return message.type === 'UPDATE_READ_POSTS'
+    ? applyReadPostDelta(message.delta)
+    : applySettingsPatch(message.patch);
+}
+
+function applySettingsPatch(
+  partial: SettingsPatch,
 ): Promise<DeskCamoSettings> {
   return enqueueWrite(async () => {
     const current = await getSettings();
+    let nextBookmarks = partial.localBookmarks ?? current.localBookmarks;
+    if (partial.bookmarkDelta) {
+      const { id, bookmark } = partial.bookmarkDelta;
+      if (id) {
+        const updated = { ...nextBookmarks };
+        if (bookmark) {
+          updated[id] = bookmark;
+        } else {
+          delete updated[id];
+        }
+        nextBookmarks = updated;
+      }
+    }
     const next = normalizeSettings({
       ...current,
       ...partial,
@@ -319,19 +360,18 @@ export function updateSettings(
         ...current.enabledSites,
         ...(partial.enabledSites ?? {}),
       },
-      localBookmarks: partial.localBookmarks ?? current.localBookmarks,
+      localBookmarks: nextBookmarks,
       readPostIds: partial.readPostIds ?? current.readPostIds,
-      pausedPages: partial.pausedPages ?? current.pausedPages,
+      pausedPages: partial.pagePause
+        ? setPagePaused(current.pausedPages, partial.pagePause.url, partial.pagePause.paused)
+        : partial.pausedPages ?? current.pausedPages,
     });
 
     return persistSettings(next);
   });
 }
 
-export function updateReadPostIds(delta: {
-  add?: readonly string[];
-  remove?: readonly string[];
-}): Promise<DeskCamoSettings> {
+function applyReadPostDelta(delta: ReadPostDelta): Promise<DeskCamoSettings> {
   const addList = delta.add ?? [];
   const removeList = delta.remove ?? [];
 

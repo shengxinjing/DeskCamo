@@ -2,8 +2,6 @@ name: Release Extension
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -44,7 +42,7 @@ jobs:
         run: pnpm test
 
       - name: Build and package Chrome MV3 zip
-        run: pnpm zip
+        run: pnpm build -- --no-bump
 
       - name: Prepare release assets and notes
         id: prepare

@@ -103,6 +103,7 @@ export interface PlatformAdapter {
   expandPost?(postId: string): boolean;
   collapsePost?(postId: string): boolean;
   loadComments?(postId: string): void;
+  isReadingRequestedComments?(): boolean;
   returnFromComments?(): void;
   onMediaHover?(cb: (media: MediaPeekInfo | null) => void): () => void;
   onSelectPost?(cb: (postId: string) => void): () => void;
@@ -135,7 +136,20 @@ export interface DeskCamoSettings {
   terminalHeight: number;
 }
 
+export type SettingsPatch = Omit<Partial<DeskCamoSettings>, 'enabledSites'> & {
+  enabledSites?: Partial<Record<SiteId, boolean>>;
+  pagePause?: { url: string; paused: boolean };
+  bookmarkDelta?: { id: string; bookmark: LocalBookmark | null };
+};
+
+export type ReadPostDelta = { add?: readonly string[]; remove?: readonly string[] };
+
+export type SettingsWrite =
+  | { type: 'UPDATE_SETTINGS'; patch: SettingsPatch }
+  | { type: 'UPDATE_READ_POSTS'; delta: ReadPostDelta };
+
 export type RuntimeMessage =
+  | SettingsWrite
   | {
       type: 'SYNC_SITE_REGISTRATION';
     }
@@ -159,9 +173,11 @@ export type RuntimeMessage =
 
 export interface RuntimeResponse {
   ok: boolean;
+  settings?: DeskCamoSettings;
   error?: string;
   injected?: boolean;
   bossActive?: boolean;
   permissionRevoked?: boolean;
+  readingComments?: boolean;
   registeredSites?: SiteId[];
 }

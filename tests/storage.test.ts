@@ -150,20 +150,61 @@ describe('storage and site detection', () => {
     expect(detectSiteFromUrl('https://old.reddit.com/r/rust/')).toBe('reddit');
     expect(detectSiteFromUrl('https://reddit.com/')).toBe('reddit');
     expect(detectSiteFromUrl('https://www.v2ex.com/?tab=tech')).toBe('v2ex');
-    expect(detectSiteFromUrl('https://v2ex.com/t/100001')).toBe('v2ex');
+    expect(detectSiteFromUrl('https://v2ex.com/t/100001')).toBeNull();
     expect(detectSiteFromUrl('http://www.v2ex.com/')).toBeNull();
     expect(detectSiteFromUrl('https://xueqiu.com/')).toBe('xueqiu');
-    expect(detectSiteFromUrl('https://xueqiu.com/S/SH600519')).toBe('xueqiu');
-    expect(detectSiteFromUrl('https://www.xueqiu.com/9502031395/355593874')).toBe('xueqiu');
+    expect(detectSiteFromUrl('https://xueqiu.com/S/SH600519')).toBeNull();
+    expect(detectSiteFromUrl('https://www.xueqiu.com/9502031395/355593874')).toBeNull();
     expect(detectSiteFromUrl('http://xueqiu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://www.binance.com/zh-CN/square?tab=latest')).toBe('binance');
-    expect(detectSiteFromUrl('https://www.binance.com/en/square/post/123')).toBe('binance');
-    expect(detectSiteFromUrl('https://www.binance.com/square/profile/example')).toBe('binance');
+    expect(detectSiteFromUrl('https://www.binance.com/en/square/post/123')).toBeNull();
+    expect(detectSiteFromUrl('https://www.binance.com/square/profile/example')).toBeNull();
     expect(detectSiteFromUrl('https://www.binance.com/zh-CN/square/creatorpad')).toBeNull();
     expect(detectSiteFromUrl('https://www.binance.com/zh-CN/trade/BTC_USDT')).toBeNull();
     expect(detectSiteFromUrl('http://www.zhihu.com/')).toBeNull();
     expect(detectSiteFromUrl('https://example.com/')).toBeNull();
     expect(detectSiteFromUrl('not-a-url')).toBeNull();
+  });
+
+  it.each([
+    ['x.com', '/i/lists/123', '/reader', '/settings/account', '/reader/status/42'],
+    ['www.zhihu.com', '/follow/', '/people/reader', '/settings/profile', '/question/42'],
+    ['old.reddit.com', '/r/typescript/new/?t=day', '/user/reader', '/r/typescript/about', '/r/typescript/comments/id/title'],
+    ['v2ex.com', '/go/programmer?p=2', '/member/reader', '/settings', '/t/42'],
+    ['xueqiu.com', '/hots', '/u/101', '/setting', '/101/42'],
+    ['www.binance.com', '/zh-CN/square/hashtag/test', '/square/profile/reader', '/en/my/dashboard', '/square/post/42'],
+    ['weibo.com', '/hot/search', '/u/101', '/newlogin?tabtype=other', '/hot/search/other'],
+  ])('limits automatic skins on %s to feed routes', (host, feed, ...nativePages) => {
+    const origin = 'https://' + host;
+    expect(detectSiteFromUrl(origin + feed)).toBeTruthy();
+    for (const path of nativePages) expect(detectSiteFromUrl(origin + path)).toBeNull();
+  });
+
+  it('allows X lists and history routes while keeping profiles and settings native', () => {
+    for (const path of [
+      '/home',
+      '/explore',
+      '/explore/tabs/trending',
+      '/alice/lists',
+      '/alice/lists/',
+      '/i/lists',
+      '/i/lists/12345',
+      '/i/history',
+      '/i/history/',
+    ]) {
+      expect(detectSiteFromUrl(`https://x.com${path}`), path).toBe('x');
+    }
+
+    for (const path of [
+      '/alice',
+      '/alice/with_replies',
+      '/alice/status/123',
+      '/settings',
+      '/messages',
+      '/search',
+    ]) {
+      expect(detectSiteFromUrl(`https://x.com${path}`), path).toBeNull();
+    }
   });
 
   it('inherits the old theme until a site saves a view, including simultaneous switches', async () => {
@@ -450,5 +491,81 @@ describe('storage and site detection', () => {
     const updated = await updateSettings({ terminalHeight: 360 });
     expect(updated.terminalHeight).toBe(360);
     expect((await getSettings()).terminalHeight).toBe(360);
+  });
+
+  it('merges concurrent bookmarkDelta additions and deletions without dropping entries', async () => {
+    const store: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            return { [key]: store[key] };
+          }),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            Object.assign(store, items);
+          }),
+        },
+      },
+    });
+
+    await Promise.all([
+      updateSettings({
+        bookmarkDelta: {
+          id: 'post-1',
+          bookmark: {
+            id: 'post-1',
+            title: 'First post',
+            url: 'https://x.com/i/status/1',
+            platform: 'x',
+            savedAt: 100,
+          },
+        },
+      }),
+      updateSettings({
+        bookmarkDelta: {
+          id: 'post-2',
+          bookmark: {
+            id: 'post-2',
+            title: 'Second post',
+            url: 'https://x.com/i/status/2',
+            platform: 'x',
+            savedAt: 200,
+          },
+        },
+      }),
+    ]);
+
+    const afterAdd = await getSettings();
+    expect(Object.keys(afterAdd.localBookmarks).sort()).toEqual([
+      'post-1',
+      'post-2',
+    ]);
+
+    await Promise.all([
+      updateSettings({
+        bookmarkDelta: { id: 'post-1', bookmark: null },
+      }),
+      updateSettings({
+        bookmarkDelta: {
+          id: 'post-3',
+          bookmark: {
+            id: 'post-3',
+            title: 'Third post',
+            url: 'https://x.com/i/status/3',
+            platform: 'x',
+            savedAt: 300,
+          },
+        },
+      }),
+    ]);
+
+    const afterDelete = await getSettings();
+    expect(Object.keys(afterDelete.localBookmarks).sort()).toEqual([
+      'post-2',
+      'post-3',
+    ]);
+    expect(afterDelete.localBookmarks['post-1']).toBeUndefined();
   });
 });

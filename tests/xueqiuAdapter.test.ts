@@ -73,7 +73,7 @@ describe('XueqiuAdapter (dom-observer-overlay)', () => {
     expect(adapter.mode).toBe('dom-observer-overlay');
 
     expect(adapter.matches(new URL('https://xueqiu.com/'))).toBe(true);
-    expect(adapter.matches(new URL('https://www.xueqiu.com/S/SH600519'))).toBe(true);
+    expect(adapter.matches(new URL('https://www.xueqiu.com/S/SH600519'))).toBe(false);
     expect(adapter.matches(new URL('http://xueqiu.com/'))).toBe(false);
     expect(adapter.matches(new URL('https://sub.xueqiu.com/'))).toBe(false);
     expect(adapter.matches(new URL('https://www.zhihu.com/'))).toBe(false);

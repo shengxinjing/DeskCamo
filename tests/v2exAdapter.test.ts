@@ -132,7 +132,7 @@ describe('V2exAdapter (dom-observer-overlay)', () => {
     expect(adapter.mode).toBe('dom-observer-overlay');
 
     expect(adapter.matches(new URL('https://www.v2ex.com/'))).toBe(true);
-    expect(adapter.matches(new URL('https://v2ex.com/t/1045678'))).toBe(true);
+    expect(adapter.matches(new URL('https://v2ex.com/t/1045678'))).toBe(false);
     expect(adapter.matches(new URL('https://www.v2ex.com/go/programmer'))).toBe(true);
     expect(adapter.matches(new URL('http://www.v2ex.com/'))).toBe(false);
     expect(adapter.matches(new URL('https://sub.v2ex.com/'))).toBe(false);

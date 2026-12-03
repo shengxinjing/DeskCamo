@@ -190,6 +190,7 @@ describe('Permission revocation and re-activation recovery', () => {
         executeScript: executeScriptMock,
       },
       tabs: {
+        onUpdated: { addListener: vi.fn() },
         query: vi.fn(async () => [
           { id: 10, url: 'https://www.zhihu.com/' },
           { id: 20, url: 'https://www.zhihu.com/hot' },
@@ -247,5 +248,208 @@ describe('Permission revocation and re-activation recovery', () => {
       target: { tabId: 30 },
       files: ['content-scripts/deskcamo.js'],
     });
+  });
+
+  it('restores paused state when exiting TOGGLE_BOSS_KEY and does not remount after bfcache pageshow', async () => {
+    vi.stubGlobal('defineContentScript', (def: unknown) => def);
+
+    const listeners: MessageListener[] = [];
+    vi.stubGlobal('chrome', {
+      runtime: {
+        onMessage: {
+          addListener: vi.fn((fn: MessageListener) => {
+            listeners.push(fn);
+          }),
+          removeListener: vi.fn((fn: MessageListener) => {
+            const idx = listeners.indexOf(fn);
+            if (idx >= 0) {
+              listeners.splice(idx, 1);
+            }
+          }),
+        },
+      },
+    });
+
+    const origLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.zhihu.com/'),
+    });
+
+    try {
+      const storage = await import('../src/core/storage');
+      await storage.updateSettings({
+        ...storage.DEFAULT_SETTINGS,
+        pausedPages: ['https://www.zhihu.com/'],
+      });
+
+      const mod = await import('../entrypoints/deskcamo.content');
+      const contentDef = mod.default as unknown as { main: () => void };
+      contentDef.main();
+
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const sendToContent = (msg: RuntimeMessage): RuntimeResponse => {
+        let result: RuntimeResponse = { ok: false };
+        listeners[0]!(msg, {} as chrome.runtime.MessageSender, (res) => {
+          result = res;
+        });
+        return result;
+      };
+
+      expect(sendToContent({ type: 'PING_CONTENT_SCRIPT' })).toMatchObject({
+        ok: true,
+        injected: false,
+        bossActive: false,
+      });
+
+      // Enter Focus Screen on a paused page
+      expect(sendToContent({ type: 'TOGGLE_BOSS_KEY', tabId: 1 })).toMatchObject({
+        ok: true,
+        injected: true,
+        bossActive: true,
+        permissionRevoked: false,
+      });
+
+      // Second TOGGLE_BOSS_KEY must exit back to paused & unmounted
+      expect(sendToContent({ type: 'TOGGLE_BOSS_KEY', tabId: 1 })).toMatchObject({
+        ok: true,
+        injected: false,
+        bossActive: false,
+      });
+
+      // Re-enter Focus Screen, then exit via in-page Alt+V hotkey
+      expect(sendToContent({ type: 'TOGGLE_BOSS_KEY', tabId: 1 })).toMatchObject({
+        ok: true,
+        injected: true,
+        bossActive: true,
+      });
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'v', altKey: true, bubbles: true }),
+      );
+      expect(sendToContent({ type: 'PING_CONTENT_SCRIPT' })).toMatchObject({
+        ok: true,
+        injected: false,
+        bossActive: false,
+      });
+
+      // Re-enter Focus Screen, then simulate bfcache pagehide + pageshow
+      expect(sendToContent({ type: 'TOGGLE_BOSS_KEY', tabId: 1 })).toMatchObject({
+        ok: true,
+        injected: true,
+        bossActive: true,
+      });
+      const pageHide = new Event('pagehide') as PageTransitionEvent;
+      Object.defineProperty(pageHide, 'persisted', { value: true });
+      window.dispatchEvent(pageHide);
+
+      const pageShow = new Event('pageshow') as PageTransitionEvent;
+      Object.defineProperty(pageShow, 'persisted', { value: true });
+      window.dispatchEvent(pageShow);
+
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(sendToContent({ type: 'PING_CONTENT_SCRIPT' })).toMatchObject({
+        ok: true,
+        injected: false,
+        bossActive: false,
+      });
+
+      window.dispatchEvent(new Event('pagehide'));
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: origLocation,
+      });
+    }
+  });
+
+  it('honors pausedPages and wakes permissionRevoked tabs on Binance Square SPA tabs.onUpdated', async () => {
+    let backgroundEntry: (() => void) | null = null;
+    vi.stubGlobal('defineBackground', (fn: () => void) => {
+      backgroundEntry = fn;
+      return fn;
+    });
+
+    type TabUpdatedListener = (tabId: number, change: { url?: string }) => void;
+    const updatedListeners: TabUpdatedListener[] = [];
+    const executeScriptMock = vi.fn(async () => []);
+    const tabSendMessageMock = vi.fn(
+      async (tabId: number, msg: RuntimeMessage): Promise<RuntimeResponse> => {
+        if (msg.type === 'PING_CONTENT_SCRIPT' && tabId === 55) {
+          return {
+            ok: true,
+            injected: false,
+            bossActive: false,
+            permissionRevoked: true,
+          };
+        }
+        return { ok: true, injected: true, bossActive: false };
+      },
+    );
+
+    vi.stubGlobal('chrome', {
+      permissions: {
+        getAll: vi.fn(async () => ({ origins: ['https://www.binance.com/*'] })),
+        contains: vi.fn(async () => true),
+        onAdded: { addListener: vi.fn() },
+        onRemoved: { addListener: vi.fn() },
+      },
+      scripting: {
+        getRegisteredContentScripts: vi.fn(async () => []),
+        registerContentScripts: vi.fn(async () => {}),
+        unregisterContentScripts: vi.fn(async () => {}),
+        executeScript: executeScriptMock,
+      },
+      tabs: {
+        onUpdated: {
+          addListener: vi.fn((fn: TabUpdatedListener) => {
+            updatedListeners.push(fn);
+          }),
+        },
+        query: vi.fn(async () => []),
+        sendMessage: tabSendMessageMock,
+      },
+      runtime: {
+        onInstalled: { addListener: vi.fn() },
+        onStartup: { addListener: vi.fn() },
+        onMessage: { addListener: vi.fn() },
+      },
+    });
+
+    const storage = await import('../src/core/storage');
+    await storage.updateSettings({
+      ...storage.DEFAULT_SETTINGS,
+      pausedPages: ['https://www.binance.com/zh-CN/square'],
+      enabledSites: {
+        ...storage.DEFAULT_SETTINGS.enabledSites,
+        binance: true,
+      },
+    });
+
+    await import('../entrypoints/background');
+    backgroundEntry!();
+    expect(updatedListeners).toHaveLength(1);
+
+    // 1. Paused page: tabs.onUpdated must NOT inject or activate
+    updatedListeners[0]!(55, { url: 'https://www.binance.com/zh-CN/square' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(tabSendMessageMock).not.toHaveBeenCalled();
+    expect(executeScriptMock).not.toHaveBeenCalled();
+
+    // 2. Unpaused SPA route with permissionRevoked: true -> wakes via INJECT_ACTIVE_TAB
+    await storage.updateSettings({ pausedPages: [] });
+    updatedListeners[0]!(55, { url: 'https://www.binance.com/zh-CN/square' });
+    await vi.waitFor(() => {
+      expect(tabSendMessageMock).toHaveBeenCalledWith(55, {
+        type: 'INJECT_ACTIVE_TAB',
+        tabId: 55,
+        siteId: 'binance',
+        active: true,
+      });
+    });
+    expect(executeScriptMock).not.toHaveBeenCalled();
   });
 });

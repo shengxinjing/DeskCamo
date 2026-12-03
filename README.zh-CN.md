@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logos/busykoi/logo-512.png" width="120" height="120" alt="DeskCamo Logo" />
+  <img src="store/chrome-web-store/assets/icon-store-512.png" width="120" height="120" alt="DeskCamo Logo" />
 </p>
 
 <h1 align="center">DeskCamo · 工位迷彩服</h1>
@@ -25,7 +25,7 @@
 
 ## 为什么做 DeskCamo？
 
-开放办公区里，满屏大图的信息流太显眼，随手切屏又打断阅读节奏。DeskCamo（工位迷彩服）在浏览器本地把信息流原地重排成你本来就很熟悉的代码编辑器或电子表格工作台 —— **零后端服务器、零私有接口调用、零埋点统计、永久免费开源**。
+开放办公区里，满屏大图的信息流太显眼，随手切屏又打断阅读节奏。DeskCamo（工位迷彩服）在浏览器本地把信息流原地重排成你本来就很熟悉的代码编辑器或电子表格工作台：**零后端服务器、零私有接口调用、零埋点统计、永久免费开源**。
 
 ## 核心特性
 
@@ -41,7 +41,7 @@
   - **真工作态老板键（`Alt+V` 或双击 `Esc`）**：瞬间切回全屏拟真工作台（内置 TypeScript 工具源码或季度指标表格，支持粘贴本地脱敏模板）。
   - **标签页动态伪装**：自动替换网页 `Title` 与 `Favicon` 为中性工作台标题和极简 SVG 图标，持续防御 SPA 路由改写，停用时干净还原。
 - **零接口双模式架构**
-  - **Mode B（`dom-observer-overlay`，知乎 `zhihu.com`、`x.com`、Reddit `reddit.com`、V2EX `v2ex.com` 与雪球 `xueqiu.com`）**：通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM 引擎渲染 Dark IDE 与 Cloud Sheet（兼顾虚拟滚动定位稳定性与复杂站点的样式零冲突），同步底层滚动加载分页，并将 Tab、点赞、收藏、展开/收起与评论点击直接转发给原生节点。
+  - **Mode B（`dom-observer-overlay`，覆盖知乎 `zhihu.com`、`x.com`、Reddit `reddit.com`、V2EX `v2ex.com`、雪球 `xueqiu.com`、币安广场 `binance.com/square` 与微博热搜 `weibo.com / s.weibo.com`）**：通过节流 `MutationObserver` 提取已渲染 DOM 到隔离 Shadow DOM 引擎渲染 Dark IDE 与 Cloud Sheet（兼顾虚拟滚动定位稳定性与复杂站点的样式零冲突），同步底层滚动加载分页，并将 Tab、点赞、收藏、展开/收起与评论点击直接转发给原生节点。
   - **Mode A（`css-skin`，规划中的轻量静态站点：Hacker News / LINUX DO）**：作用域 CSS 换皮 + Shadow DOM 工作台外框，保留轻量静态页面原生交互。
 - **100% 免费开源**
   - 无账号、无付费墙、无弹窗打扰，仅在底部状态栏保留极克制的开源关注入口。
@@ -56,7 +56,7 @@
 2. 在浏览器地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
 3. 开启右上角的「**开发者模式**」。
 4. 点击「**加载已解压的扩展程序**」，选择刚才解压出来的文件夹。
-5. 点击浏览器右上角的拼图图标，将 DeskCamo 小鱼图标**固定（Pin）**到工具栏方便一键开关。
+5. 点击浏览器右上角的拼图图标，将 DeskCamo 图标**固定（Pin）**到工具栏方便一键开关。
 
 ### 方式二：从源码本地构建安装（开发者推荐）
 
@@ -69,17 +69,19 @@ pnpm test
 pnpm build
 ```
 
-构建完成后，在 `chrome://extensions` 开启「开发者模式」 -> 「加载已解压的扩展程序」，选择项目目录下的 `release/chrome-mv3` 即可。如需打发布压缩包，执行 `pnpm zip`。
+构建完成后，在 `chrome://extensions` 开启「开发者模式」 -> 「加载已解压的扩展程序」，选择项目目录下的 `release/chrome-mv3` 即可；同一次 `pnpm build` 也会同步生成发布压缩包 `release/deskcamo-*-chrome.zip`。
 
 ## 使用指南
 
-1. **按需授权启用站点**：打开 `https://www.zhihu.com/`、`https://x.com/home`、`https://www.reddit.com/`（同时支持 `old.reddit.com`）、`https://www.v2ex.com/`、`https://xueqiu.com/` 或 `https://www.binance.com/zh-CN/square`，点击工具栏的 DeskCamo 小鱼图标，点击「**授权并启用**」。浏览器仅会请求当前这一个站点的访问权限。
+1. **按需授权启用站点**：打开任意受支持站点（`https://www.zhihu.com/`、`https://x.com/home`、`https://www.reddit.com/` 或 `https://old.reddit.com/`、`https://www.v2ex.com/`、`https://xueqiu.com/`、`https://www.binance.com/zh-CN/square` 或 `https://weibo.com/hot/search` / `https://s.weibo.com/top/summary`；其中 `v2ex.com` 与 `s.weibo.com/top/summary` 无需登录即可直接体验），点击工具栏的 DeskCamo 图标，打开对应站点开关或点击当前站点卡片里的「**开启皮肤**」按钮。Chrome 仅会请求当前这一个站点的访问权限，确认允许即可生效。
 2. **切换皮肤与代码模板**：在弹窗或页面内切换 **Dark IDE** 与 **Cloud Sheet** 后，DeskCamo 会记住当前站点的选择。首次打开的站点沿用原来的默认视图。Dark IDE 支持 `TS`、`Python`、`Go`、`JSON` 4 种代码模板。
-3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists，以及 Reddit、V2EX 与雪球的站内原生动态、7x24、个股讨论或排序 Tab），点赞、书签、展开与评论均直接走原生交互。
+3. **原生 Tab 切换与高速浏览**：在 Dark IDE 顶部标签 / 左侧文件树，或 Cloud Sheet 底部 Sheet 栏直接切换站点原生分类（知乎的推荐 / 关注 / 热榜，`x.com` 的 For You / Following / Lists，以及 Reddit、V2EX、雪球、币安广场与微博热搜的站内原生动态、7x24、话题或榜单 Tab），点赞、书签、展开与评论均直接走原生交互。
 4. **图片与视频防窥控制**：默认折叠所有大图并静音暂停视频；按住 `Shift` 同时把鼠标悬停在媒体占位条上，右下角即弹出 `160px` 灰阶迷你预览图，松开 `Shift` 立刻隐藏。需要正常浏览图片时，点击工具栏里的 `Media: Collapsed` 切到 `Visible` 即可。
-5. **老板键与随时暂停 / 撤销**：按下 `Alt + V` 或连续双击 `Esc` 瞬间切到内置工作屏（可在弹窗「自定义老板键工作屏」中粘贴自己的脱敏代码或 CSV 表格行）。想要恢复原网页，点击弹窗中的「**暂停当前页**」，或点击「**撤销**」直接收回域名权限。
+5. **老板键与随时暂停 / 撤销**：按下 `Alt + V` 或连续双击 `Esc` 瞬间切到内置工作屏（可在弹窗「自定义老板键工作屏」中粘贴自己的脱敏代码或 CSV 表格行）。点击「**暂停本站**」后，站内跳转、新标签页和刷新都会保留原网页，直到点「**恢复本站**」。只想暂停一个网址时，可选「**仅暂停当前页**」。
 
 ## 支持站点与路线图
+
+DeskCamo 只在支持的信息流和榜单页自动换肤。个人主页、设置和直接打开的帖子使用网站原样。
 
 在 X 上，点 Dark IDE 帖子下方的「Comments」，或点 Cloud Sheet 行内带下划线的回复数「R」。评论会显示在 IDE 底部或表格右侧。点「Return to reading」即可返回时间线继续阅读。
 
@@ -88,10 +90,10 @@ pnpm build
 | 知乎（`zhihu.com`） | Mode B（`dom-observer-overlay`） | 推荐 / 关注 / 热榜 | 已支持 |
 | `x.com` | Mode B（`dom-observer-overlay`） | For You / Following / Lists | 已支持 |
 | Reddit（`www.reddit.com` / `old.reddit.com` / `reddit.com`） | Mode B（`dom-observer-overlay`） | 站内原生信息流与排序 Tab | 已支持 |
-| V2EX（`v2ex.com` / `www.v2ex.com`） | Mode B（`dom-observer-overlay`） | 站内原生节点与热议 Tab | 已支持 |
-| 雪球（`xueqiu.com`） | Mode B（`dom-observer-overlay`） | 站内原生动态、7x24 与个股讨论 Tab | 已支持 |
-| 微博热搜（`s.weibo.com/top/summary`） | Mode B | 榜单排名、热度与话题原文链接 | 预览版 |
-| 币安广场（`binance.com/square`） | Mode B（`dom-observer-overlay`） | 广场信息流分类与帖子详情 | 预览支持 |
+| V2EX（`v2ex.com` / `www.v2ex.com`） | Mode B（`dom-observer-overlay`） | 站内原生节点与热议 Tab（免登录可用） | 已支持 |
+| 雪球（`xueqiu.com`） | Mode B（`dom-observer-overlay`） | 首页动态、7x24 与热门列表 | 已支持 |
+| 币安广场（`binance.com/square`） | Mode B（`dom-observer-overlay`） | 广场信息流与话题列表 | 已支持 |
+| 微博热搜（`weibo.com` / `s.weibo.com`） | Mode B（`dom-observer-overlay`） | 榜单排名、热度与话题原文链接（`s.weibo.com/top/summary` 免登录可用） | 已支持 |
 | Hacker News / LINUX DO | Mode A（`css-skin`） | 站内分类 / 热榜 | 规划中（Phase 2） |
 
 ## 快捷键一览
@@ -114,9 +116,9 @@ DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_ur
 | `storage` | 在本地 `chrome.storage.local` 保存皮肤、模板、护盾开关、本地收藏与已读标记 |
 | `activeTab` | 点击工具栏图标时对当前标签页启用或暂停阅读皮肤 |
 | `scripting` | 仅针对你明确授权的站点动态注册和注入内容脚本 |
-| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`、`https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`、`https://www.v2ex.com/*`、`https://v2ex.com/*`、`https://xueqiu.com/*`、`https://www.xueqiu.com/*`、`https://www.binance.com/*`（仅广场阅读页）、`https://s.weibo.com/*`（仅微博热搜榜）），随时可在弹窗或扩展管理页撤销 |
+| `optional_host_permissions` | 按需逐站申请（`https://www.zhihu.com/*`、`https://x.com/*`、`https://twitter.com/*`、`https://www.reddit.com/*`、`https://old.reddit.com/*`、`https://reddit.com/*`、`https://www.v2ex.com/*`、`https://v2ex.com/*`、`https://xueqiu.com/*`、`https://www.xueqiu.com/*`、`https://www.binance.com/*`（仅广场阅读页）、`https://weibo.com/*`、`https://www.weibo.com/*`、`https://s.weibo.com/*`（仅微博热搜榜）），随时可在弹窗或扩展管理页撤销 |
 
-插件自身不发起任何外部请求，不调用平台私有接口，不读取也不上传 Cookie 或浏览历史。
+插件自身不发起任何外部后端、埋点统计或平台私有接口请求（运行时源码不包含 `fetch`、`XMLHttpRequest`、`WebSocket` 或 `sendBeacon`）；仅当你主动微窥或展开帖子内嵌图片/视频时，浏览器才会像原生网页一样直接从目标网站自己的媒体 CDN 加载页面原链接。绝不读取也不上传 Cookie 或浏览历史。
 
 ## 常用开发命令
 
@@ -124,8 +126,7 @@ DeskCamo 遵循 Chrome Manifest V3 权限最小化原则，绝不申请 `<all_ur
 pnpm dev        # 启动 WXT 开发模式（支持热更新）
 pnpm typecheck  # 运行 TypeScript 类型检查
 pnpm test       # 运行 Vitest 单元测试与合规测试
-pnpm build      # 构建生产产物到 release/chrome-mv3
-pnpm zip        # 打包发布用 zip 压缩包
+pnpm build      # 版本号末位自动 +1，构建 release/chrome-mv3 并同步打包 release/deskcamo-*-chrome.zip（加 -- --no-bump 可不递增版本号）
 ```
 
 ## 目录结构
@@ -137,7 +138,7 @@ DeskCamo/
 │   ├── deskcamo.content.ts    # Shadow DOM 挂载、标签页伪装、老板键、SPA 与 bfcache 监听
 │   └── popup/                 # 工具栏弹出设置面板
 ├── src/
-│   ├── adapters/              # 平台适配器（zhihu.ts、x.ts、reddit.ts、v2ex.ts、xueqiu.ts、utils.ts）
+│   ├── adapters/              # 平台适配器（zhihu.ts、x.ts、reddit.ts、v2ex.ts、xueqiu.ts、binance.ts、weibo.ts、utils.ts）
 │   ├── config/                # 品牌配置与统一站点注册表
 │   ├── core/                  # 本地存储、代码模板引擎、标签页伪装、老板键检测
 │   ├── styles/                # Shadow DOM 样式与知乎宿主 CSS 换皮

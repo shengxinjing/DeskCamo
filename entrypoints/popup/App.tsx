@@ -11,7 +11,6 @@ import {
   DEFAULT_SETTINGS,
   getSettings,
   isPagePaused,
-  setPagePaused,
   setSiteSkin,
   subscribeSettings,
   updateSettings,
@@ -25,6 +24,7 @@ import type {
   DeskCamoSettings,
   RuntimeMessage,
   RuntimeResponse,
+  SettingsPatch,
   SiteId,
   SkinMode,
 } from '../../src/types';
@@ -59,6 +59,7 @@ export default function App() {
   const [activeSiteId, setActiveSiteId] = useState<SiteId | null>(null);
   const [tabInjected, setTabInjected] = useState(false);
   const [bossActive, setBossActive] = useState(false);
+  const [readingComments, setReadingComments] = useState(false);
   const [sitesExpanded, setSitesExpanded] = useState(false);
   const [bossEditorOpen, setBossEditorOpen] = useState(false);
   const [authorOpen, setAuthorOpen] = useState(false);
@@ -75,28 +76,34 @@ export default function App() {
 
     const activeTab = tabs[0];
     const tabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
-    const detected = activeTab?.url ? detectSiteFromUrl(activeTab.url) : null;
-    setSettings(await getSettings(detected));
+    const url = activeTab?.url ?? '';
+    const detected = detectSiteFromUrl(url, { watchNavigation: true });
+    const feedPage = detectSiteFromUrl(url) !== null;
     setActiveTabId(tabId);
     setActiveTabUrl(activeTab?.url ?? null);
-    setActiveSiteId(detected);
 
     if (tabId !== null && detected !== null) {
       try {
         const ping = (await chrome.tabs.sendMessage(tabId, {
           type: 'PING_CONTENT_SCRIPT',
         } satisfies RuntimeMessage)) as RuntimeResponse | undefined;
-        setTabInjected(Boolean(ping?.ok && ping?.injected));
+        const injected = Boolean(ping?.ok && ping?.injected);
+        setTabInjected(injected);
         setBossActive(Boolean(ping?.bossActive));
+        setReadingComments(!feedPage && injected && Boolean(ping?.readingComments));
       } catch {
         setTabInjected(false);
         setBossActive(false);
+        setReadingComments(false);
       }
     } else {
       setTabInjected(false);
       setBossActive(false);
+      setReadingComments(false);
     }
 
+    setActiveSiteId(detected);
+    setSettings(await getSettings(detected));
     return nextOrigins;
   }, []);
 
@@ -111,11 +118,12 @@ export default function App() {
     return unsubscribe;
   }, [activeSiteId]);
 
-  const patchSettings = async (partial: Partial<DeskCamoSettings>) => {
+  const patchSettings = async (partial: SettingsPatch) => {
     await updateSettings(partial);
     setSettings(await getSettings(activeSiteId));
   };
 
+  const isFeedPage = detectSiteFromUrl(activeTabUrl ?? '') !== null;
   const siteStatuses = getAllSitePermissionStatuses(grantedOrigins);
   const activeSiteConfig = activeSiteId ? SITE_REGISTRY[activeSiteId] : null;
   const activeSiteStatus = activeSiteId ? siteStatuses[activeSiteId] : null;
@@ -129,6 +137,7 @@ export default function App() {
     activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl),
   );
   const currentPageActive = activeSiteReady && !pagePaused && tabInjected;
+  const sitePaused = activeSiteId && activeSiteStatus?.hasAnyGranted && !settings.enabledSites[activeSiteId];
 
   const isSiteOn = (siteId: SiteId): boolean =>
     siteStatuses[siteId].hasAnyGranted && settings.enabledSites[siteId];
@@ -158,11 +167,8 @@ export default function App() {
 
     setBusy(true);
     try {
-      const updates: Partial<DeskCamoSettings> = {
-        enabledSites: {
-          ...settings.enabledSites,
-          [siteId]: desiredOn,
-        },
+      const updates: SettingsPatch = {
+        enabledSites: { [siteId]: desiredOn },
       };
       if (
         desiredOn &&
@@ -170,11 +176,7 @@ export default function App() {
         activeTabUrl &&
         isPagePaused(settings.pausedPages, activeTabUrl)
       ) {
-        updates.pausedPages = setPagePaused(
-          settings.pausedPages,
-          activeTabUrl,
-          false,
-        );
+        updates.pagePause = { url: activeTabUrl, paused: false };
       }
       await patchSettings(updates);
       await sendRuntimeMessage({ type: 'SYNC_SITE_REGISTRATION' });
@@ -233,7 +235,7 @@ export default function App() {
         });
       }
       await refreshBrowserState();
-      setStatusNotice(`已开启 ${site.displayName} 全部网址`);
+      setStatusNotice(`已开启 ${site.displayName} 支持的列表页`);
     } finally {
       setBusy(false);
     }
@@ -266,23 +268,16 @@ export default function App() {
       if (!desiredActive) {
         if (activeTabUrl) {
           await patchSettings({
-            pausedPages: setPagePaused(settings.pausedPages, activeTabUrl, true),
+            pagePause: { url: activeTabUrl, paused: true },
           });
         }
       } else {
-        const updates: Partial<DeskCamoSettings> = {};
+        const updates: SettingsPatch = {};
         if (activeTabUrl && isPagePaused(settings.pausedPages, activeTabUrl)) {
-          updates.pausedPages = setPagePaused(
-            settings.pausedPages,
-            activeTabUrl,
-            false,
-          );
+          updates.pagePause = { url: activeTabUrl, paused: false };
         }
         if (!settings.enabledSites[activeSiteId]) {
-          updates.enabledSites = {
-            ...settings.enabledSites,
-            [activeSiteId]: true,
-          };
+          updates.enabledSites = { [activeSiteId]: true };
         }
         if (Object.keys(updates).length > 0) {
           await patchSettings(updates);
@@ -300,9 +295,11 @@ export default function App() {
         setStatusNotice(
           !desiredActive
             ? '已暂停当前页（刷新后仍保持原样）'
-            : pagePaused
-              ? '已恢复当前页皮肤'
-              : null,
+            : !isFeedPage
+              ? null
+              : pagePaused
+                ? '已恢复当前页皮肤'
+                : null,
         );
       } else if (res.error) {
         setStatusNotice(res.error);
@@ -313,10 +310,58 @@ export default function App() {
     }
   };
 
-  const handleTriggerBossKey = async () => {
+  const handleClearCurrentPagePause = async () => {
+    if (!activeTabUrl) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await patchSettings({
+        pagePause: { url: activeTabUrl, paused: false },
+      });
+      setStatusNotice('已清除本页暂停');
+      await refreshBrowserState();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExitCommentOverlay = async () => {
     if (activeTabId === null || activeSiteId === null) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await sendRuntimeMessage({
+        type: 'INJECT_ACTIVE_TAB',
+        tabId: activeTabId,
+        siteId: activeSiteId,
+        active: false,
+      });
+      if (res.ok) {
+        setTabInjected(false);
+        setReadingComments(false);
+        setBossActive(false);
+        setStatusNotice('已退出评论视图（查看原贴）');
+      } else if (res.error) {
+        setStatusNotice(res.error);
+      }
+      await refreshBrowserState();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTriggerBossKey = async () => {
+    if (
+      activeTabId === null ||
+      activeSiteId === null ||
+      (!isFeedPage && !tabInjected)
+    ) {
       setStatusNotice(
-        `请在已支持站点 (${SUPPORTED_SITES_LABEL}) 标签页中使用老板键`,
+        activeSiteId !== null && !isFeedPage && !tabInjected
+          ? '当前为详情/非列表页 · 仅列表/热榜页或评论视图可使用老板键'
+          : `请在已支持站点 (${SUPPORTED_SITES_LABEL}) 标签页中使用老板键`,
       );
       return;
     }
@@ -489,6 +534,7 @@ export default function App() {
             <div
               className={`text-[11px] ${
                 activeSiteConfig &&
+                !readingComments &&
                 (pagePaused ||
                   (!activeUrlGranted && activeSiteStatus?.state === 'partial'))
                   ? 'text-amber-300/90'
@@ -496,13 +542,27 @@ export default function App() {
               }`}
             >
               {activeSiteConfig
-                ? pagePaused
-                  ? '当前页已暂停 · 刷新保持原样'
-                  : !activeUrlGranted && activeSiteStatus?.state === 'partial'
-                    ? '当前网址待开启 · 点击右侧启用'
-                    : currentPageActive
-                      ? '伪装皮肤已生效 · Alt+V 切工作屏'
-                      : '点击右侧一键开启伪装皮肤'
+                ? sitePaused
+                  ? '本站已暂停 · 刷新或打开其他页面仍保持原样'
+                  : readingComments
+                    ? '伪装皮肤已生效 · 正在查看评论（Alt+V 切工作屏）'
+                    : !isFeedPage
+                      ? pagePaused
+                        ? '仅此页已暂停 · 其他列表/热榜页仍使用阅读皮肤'
+                        : !activeUrlGranted && activeSiteStatus?.state === 'partial'
+                          ? '当前网址待开启 · 点击右侧启用'
+                          : activeSiteReady
+                            ? '当前为详情/非列表页 · 保持原网页，仅列表/热榜页自动换肤'
+                            : '点击右侧开启本站 · 列表/热榜页自动应用皮肤'
+                      : pagePaused
+                        ? '仅此页已暂停 · 其他页面仍使用阅读皮肤'
+                        : !activeUrlGranted && activeSiteStatus?.state === 'partial'
+                          ? '当前网址待开启 · 点击右侧启用'
+                          : currentPageActive
+                            ? '伪装皮肤已生效 · Alt+V 切工作屏'
+                            : activeSiteReady
+                              ? '本站已开启 · 当前页尚未应用皮肤'
+                              : '点击右侧一键开启伪装皮肤'
                 : `支持站点: ${SUPPORTED_SITES_LABEL}`}
             </div>
           </div>
@@ -511,21 +571,37 @@ export default function App() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void handleQuickActionCurrentTab()}
+              onClick={() => void (activeSiteReady
+                ? handleToggleSiteSwitch(activeSiteConfig.id)
+                : handleQuickActionCurrentTab())}
               className={`shrink-0 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                currentPageActive
+                currentPageActive || readingComments || (activeSiteReady && !isFeedPage)
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                   : 'bg-sky-600 hover:bg-sky-500 text-white'
               } disabled:opacity-50`}
             >
-              {currentPageActive
-                ? '暂停当前页'
-                : pagePaused
-                  ? '恢复当前页'
-                  : '开启皮肤'}
+              {activeSiteReady ? '暂停本站' : sitePaused ? '恢复本站' : '开启皮肤'}
             </button>
           )}
         </div>
+        {readingComments ? (
+          <button type="button" disabled={busy} onClick={() => void handleExitCommentOverlay()}
+            className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50">
+            退出评论视图（查看原贴）
+          </button>
+        ) : activeSiteReady && !isFeedPage ? (
+          pagePaused ? (
+            <button type="button" disabled={busy} onClick={() => void handleClearCurrentPagePause()}
+              className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50">
+              清除本页暂停
+            </button>
+          ) : null
+        ) : activeSiteReady ? (
+          <button type="button" disabled={busy} onClick={() => void handleQuickActionCurrentTab()}
+            className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50">
+            {currentPageActive ? '仅暂停当前页' : pagePaused ? '恢复当前页' : '开启当前页'}
+          </button>
+        ) : null}
       </section>
 
       {/* Skin Selector */}
@@ -635,7 +711,7 @@ export default function App() {
 
           <button
             type="button"
-            disabled={busy || activeSiteId === null}
+            disabled={busy || activeSiteId === null || (!isFeedPage && !tabInjected)}
             onClick={() => void handleTriggerBossKey()}
             className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
               bossActive
