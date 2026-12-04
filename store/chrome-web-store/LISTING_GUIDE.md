@@ -8,20 +8,20 @@ All copy, permissions justifications, privacy declarations, and graphic specific
 ## Pre-Submission Checklist (Do These First)
 
 1. **Unified Dual-Skin brand icon ready**:
-   - The Dual-Skin split emblem is now unified across `public/icon/16.png`, `public/icon/48.png`, `public/icon/128.png` (using the `96x96` centered art + `16px` transparent safe margin), `website/assets/deskcamo-icon.png`, `README.md`, `README.zh-CN.md`, and `store/chrome-web-store/assets/icon-store-128.png`.
-   - Upload `store/chrome-web-store/assets/icon-store-128.png` in the Store Listing icon slot so it matches the manifest `128.png` inside `release/deskcamo-0.1.0-chrome.zip`.
+   - The Dual-Skin split emblem is unified across `public/icon/16.png`, `public/icon/48.png`, `public/icon/128.png` (using the `96x96` centered art + `16px` transparent safe margin), `website/assets/deskcamo-icon.png`, `README.md`, `README.zh-CN.md`, and `../static/deskcamo/cws/icon-store-128.png` (CDN: `https://cdn.jsdelivr.net/gh/shengxinjing/static/deskcamo/cws/icon-store-128.png`).
+   - Upload `../static/deskcamo/cws/icon-store-128.png` in the Store Listing icon slot so it matches the manifest `128.png` inside `release/deskcamo-<version>-chrome.zip`.
 2. **Privacy Policy URL (HTTP 200 live canonical URL)**:
    - **Primary live URL (recommended immediately)**: use `https://github.com/shengxinjing/DeskCamo/blob/main/PRIVACY.md` (tracks `PRIVACY.md` on `main` and returns HTTP 200 immediately).
    - **Optional GitHub Pages webpage URL**: `.gitignore` currently ignores `docs/`, so `docs/privacy.html` must be added explicitly (`git add -f docs/privacy.html` or adding `!docs/privacy.html` to `.gitignore`) and GitHub Pages enabled on `/docs` before using `https://shengxinjing.github.io/DeskCamo/privacy.html`.
 3. **Verify clean production bundle**:
    - Run `pnpm typecheck && pnpm test && pnpm build`.
-   - Upload `release/deskcamo-0.1.0-chrome.zip` in the **Package** tab.
+   - Upload the generated `release/deskcamo-<version>-chrome.zip` in the **Package** tab.
 
 ---
 
 ## Tab 1: Package
 
-- **Upload file**: `release/deskcamo-0.1.0-chrome.zip`
+- **Upload file**: `release/deskcamo-<version>-chrome.zip`
 - **Manifest Version**: `3`
 - **Default Locale**: `en` (with `zh_CN` localization bundled)
 - **Permissions declared in manifest**:
@@ -161,18 +161,18 @@ All copy, permissions justifications, privacy declarations, and graphic specific
 
 ### 2.4 Graphic Assets Upload Map
 
-All ready-to-upload PNG assets are generated in `store/chrome-web-store/assets/`:
+All ready-to-upload PNG assets are stored in the static media repository at `../static/deskcamo/cws/` (CDN base: `https://cdn.jsdelivr.net/gh/shengxinjing/static/deskcamo/cws/`):
 
 | CWS Slot | Requirement | File to Upload | Exact Size |
 |---|---|---|---|
-| **Store Icon** *(Required)* | `128x128` PNG (`96x96` art + `16px` transparent margin) | `assets/icon-store-128.png` *(unified with `public/icon/128.png`)* | `128 x 128 px` |
-| **Screenshot 1** *(Required)* | `1280x800` PNG, full bleed, square corners | `assets/screenshot-1-dark-ide.png` | `1280 x 800 px` |
-| **Screenshot 2** | `1280x800` PNG, full bleed, square corners | `assets/screenshot-2-cloud-sheet.png` | `1280 x 800 px` |
-| **Screenshot 3** | `1280x800` PNG, full bleed, square corners | `assets/screenshot-3-privacy-shields.png` | `1280 x 800 px` |
-| **Screenshot 4** | `1280x800` PNG, full bleed, square corners | `assets/screenshot-4-popup-controls.png` | `1280 x 800 px` |
-| **Screenshot 5** | `1280x800` PNG, full bleed, square corners | `assets/screenshot-5-supported-sites-privacy.png` | `1280 x 800 px` |
-| **Small Promo Tile** *(Recommended)* | `440x280` PNG, full bleed, square corners | `assets/promo-small-440x280.png` | `440 x 280 px` |
-| **Marquee Promo Tile** *(Optional, for featuring)* | `1400x560` PNG, full bleed, square corners | `assets/promo-marquee-1400x560.png` | `1400 x 560 px` |
+| **Store Icon** *(Required)* | `128x128` PNG (`96x96` art + `16px` transparent margin) | `icon-store-128.png` *(unified with `public/icon/128.png`)* | `128 x 128 px` |
+| **Screenshot 1** *(Required)* | `1280x800` PNG, full bleed, square corners | `screenshot-1-dark-ide.png` | `1280 x 800 px` |
+| **Screenshot 2** | `1280x800` PNG, full bleed, square corners | `screenshot-2-cloud-sheet.png` | `1280 x 800 px` |
+| **Screenshot 3** | `1280x800` PNG, full bleed, square corners | `screenshot-3-privacy-shields.png` | `1280 x 800 px` |
+| **Screenshot 4** | `1280x800` PNG, full bleed, square corners | `screenshot-4-popup-controls.png` | `1280 x 800 px` |
+| **Screenshot 5** | `1280x800` PNG, full bleed, square corners | `screenshot-5-supported-sites-privacy.png` | `1280 x 800 px` |
+| **Small Promo Tile** *(Recommended)* | `440x280` PNG, full bleed, square corners | `promo-small-440x280.png` | `440 x 280 px` |
+| **Marquee Promo Tile** *(Optional, for featuring)* | `1400x560` PNG, full bleed, square corners | `promo-marquee-1400x560.png` | `1400 x 560 px` |
 
 ---
 

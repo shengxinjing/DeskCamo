@@ -18,7 +18,7 @@ export default defineConfig({
     optional_host_permissions: [...ALL_SITE_ORIGINS],
     web_accessible_resources: [
       {
-        resources: ['images/author-douyin-qr.png', 'icon/48.png'],
+        resources: ['icon/48.png'],
         matches: [...ALL_SITE_ORIGINS],
       },
     ],

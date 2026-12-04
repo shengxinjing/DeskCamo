@@ -29,7 +29,6 @@ describe('AuthorModal profile and brand links', () => {
     expect(AUTHOR_PROFILE.nameEn).toBe('Dasheng');
     expect(AUTHOR_PROFILE.handle).toBe('shengxinjing');
     expect(AUTHOR_PROFILE.douyinHandle).toBe('itdasheng');
-    expect(AUTHOR_PROFILE.douyinQrAsset).toBe('images/author-douyin-qr.png');
 
     const byId = Object.fromEntries(
       AUTHOR_PROFILE.links.map((item) => [item.id, item]),
@@ -111,12 +110,8 @@ describe('AuthorModal profile and brand links', () => {
       true,
     );
     expect(BUNDLED_DOUYIN_QR_DATA_URL.length).toBeGreaterThan(10000);
-    expect(resolveExtensionAsset(AUTHOR_PROFILE.douyinQrAsset)).toBe(
-      '/images/author-douyin-qr.png',
-    );
-    expect(resolveExtensionAsset('/images/author-douyin-qr.png')).toBe(
-      '/images/author-douyin-qr.png',
-    );
+    expect(resolveExtensionAsset('icon/48.png')).toBe('/icon/48.png');
+    expect(resolveExtensionAsset('/icon/48.png')).toBe('/icon/48.png');
   });
 
   it('displays the Douyin QR code image directly in compact popup mode without requiring expansion', () => {

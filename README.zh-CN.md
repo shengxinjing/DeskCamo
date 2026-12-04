@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="store/chrome-web-store/assets/icon-store-512.png" width="120" height="120" alt="DeskCamo Logo" />
+  <img src="https://cdn.jsdelivr.net/gh/shengxinjing/static/deskcamo/logo-512.png" width="120" height="120" alt="DeskCamo Logo" />
 </p>
 
 <h1 align="center">DeskCamo · 工位迷彩服</h1>

@@ -28,7 +28,6 @@ export const AUTHOR_PROFILE = {
   defaultBadgeZh: '大圣',
   defaultBadgeEn: 'DS',
   douyinHandle: 'itdasheng',
-  douyinQrAsset: 'images/author-douyin-qr.png',
   links: [
     {
       id: 'xiaohongshu',
