@@ -95,12 +95,15 @@ nav a:hover { color: var(--green); text-decoration: underline; text-underline-of
   text-decoration: none;
 }
 
-.button-outline { border-color: #b9c8be; min-height: 2.65rem; }
+.button-outline { border-color: #b9c8be; }
 .button-outline:hover { background: #e8f1e9; }
+.header-download { min-height: 2.65rem; }
 .button-primary { background: var(--night); color: #fff; }
 .button-primary:hover { background: var(--green); }
 .button-mint { background: var(--mint); color: var(--night); }
 .button-mint:hover { background: #cefae2; }
+.button-night-outline { border-color: #4f7a68; color: #f1faf5; }
+.button-night-outline:hover { background: #17332a; border-color: var(--mint); }
 
 .hero {
   border-bottom: 1px solid var(--line);
@@ -314,7 +317,7 @@ kbd {
 .installation { background: var(--night); color: #f1faf5; }
 .install-inner { display: grid; grid-template-columns: 0.9fr 1fr; align-items: center; gap: clamp(1.75rem, 5.5vw, 5rem); }
 .install-inner p { margin-top: 0.65rem; color: #bfdbcf; }
-.install-inner .button { margin-top: 1.3rem; }
+.install-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.35rem; }
 .install-steps { margin: 0; padding-left: 1.5rem; color: #e3efe9; }
 .install-steps li { margin-block: 0.58rem; padding-left: 0.34rem; }
 .install-steps li::marker { color: var(--mint); font-weight: 700; }

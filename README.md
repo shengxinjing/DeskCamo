@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/deskcamo-code-sheet-readi/jickejldeicnbaipmgmcdagbdcindpgn"><img src="https://img.shields.io/badge/Chrome%20Web%20Store-Install-10b981.svg" alt="Install on Chrome Web Store" /></a>
   <img src="https://img.shields.io/badge/License-MIT-22c55e.svg" alt="License: MIT" />
   <img src="https://img.shields.io/badge/Manifest-V3-38bdf8.svg" alt="Chrome Manifest V3" />
   <img src="https://img.shields.io/badge/Backend-Zero%20API-0f172a.svg" alt="Zero API" />
@@ -48,19 +49,16 @@ Open offices, shared monitors, and noisy social feeds do not mix well. DeskCamo 
 
 ## Installation
 
-> Chrome Web Store listing is coming soon. Meanwhile, you can install DeskCamo in under 1 minute on Chrome, Edge, Arc, Brave, or any Chromium-based browser.
+### Option 1: Install from Chrome Web Store (Recommended)
 
-### Option 1: Install from Release ZIP (Recommended for Users)
+1. Open **[DeskCamo on the Chrome Web Store](https://chromewebstore.google.com/detail/deskcamo-code-sheet-readi/jickejldeicnbaipmgmcdagbdcindpgn)** and click **Add to Chrome** (works on Chrome, Edge, Arc, Brave, and other Chromium browsers).
+2. Click the browser toolbar puzzle icon and **pin** DeskCamo for quick one-click access.
 
-1. Download the latest package directly ([deskcamo-chrome-latest.zip](https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip)) or pick a versioned build from the [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases) page, then extract it to a local folder.
-2. Open `chrome://extensions` in your browser (or `edge://extensions` on Edge).
-3. Turn on **Developer mode** in the top-right corner.
-4. Click **Load unpacked** and select the extracted folder.
-5. Click the browser toolbar puzzle icon and **pin** the DeskCamo icon for quick access.
+### Option 2: Download Source Code on GitHub (Build Locally or Sideload)
 
-### Option 2: Build from Source (For Developers)
+Get the full MIT-licensed source code on **[GitHub](https://github.com/shengxinjing/DeskCamo)** (or grab a prebuilt ZIP from [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases)).
 
-Prerequisites: Node.js `>= 20` and `pnpm` (`packageManager` pinned to `pnpm@11.8.0`).
+Prerequisites for building from source: Node.js `>= 20` and `pnpm` (`packageManager` pinned to `pnpm@11.8.0`).
 
 ```bash
 pnpm install

@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/deskcamo-code-sheet-readi/jickejldeicnbaipmgmcdagbdcindpgn"><img src="https://img.shields.io/badge/Chrome%20Web%20Store-一键安装-10b981.svg" alt="Chrome 应用商店安装" /></a>
   <img src="https://img.shields.io/badge/License-MIT-22c55e.svg" alt="License: MIT" />
   <img src="https://img.shields.io/badge/Manifest-V3-38bdf8.svg" alt="Chrome Manifest V3" />
   <img src="https://img.shields.io/badge/Backend-Zero%20API-0f172a.svg" alt="Zero API" />
@@ -48,19 +49,16 @@
 
 ## 安装方式
 
-> Chrome 应用商店上架准备中。在此之前，1 分钟内即可在 Chrome、Edge、Arc、Brave 等 Chromium 内核浏览器中手动安装体验。
+### 方式一：Chrome 应用商店一键安装（推荐）
 
-### 方式一：下载 Release 压缩包安装（普通用户推荐，无需 Node.js）
+1. 打开 **[Chrome 应用商店 - DeskCamo](https://chromewebstore.google.com/detail/deskcamo-code-sheet-readi/jickejldeicnbaipmgmcdagbdcindpgn)**，点击「**添加至 Chrome**」（支持 Chrome、Edge、Arc、Brave 等 Chromium 内核浏览器）。
+2. 点击浏览器右上角拼图图标，将 DeskCamo 图标**固定（Pin）**到工具栏方便一键开关。
 
-1. 直接下载最新安装包（[deskcamo-chrome-latest.zip](https://github.com/shengxinjing/DeskCamo/releases/latest/download/deskcamo-chrome-latest.zip)），或前往 [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases) 页面下载对应版本的 `deskcamo-*-chrome.zip` 并解压到本地目录。
-2. 在浏览器地址栏打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
-3. 开启右上角的「**开发者模式**」。
-4. 点击「**加载已解压的扩展程序**」，选择刚才解压出来的文件夹。
-5. 点击浏览器右上角的拼图图标，将 DeskCamo 图标**固定（Pin）**到工具栏方便一键开关。
+### 方式二：前往 GitHub 下载源码或离线包（开发者 / 手动安装）
 
-### 方式二：从源码本地构建安装（开发者推荐）
+完整 MIT 开源代码托管在 **[GitHub 仓库](https://github.com/shengxinjing/DeskCamo)**（也支持在 [GitHub Releases](https://github.com/shengxinjing/DeskCamo/releases) 下载离线压缩包手动加载）。
 
-环境要求：Node.js `>= 20` 与 `pnpm`（项目已锁定 `pnpm@11.8.0`）。
+从源码构建环境要求：Node.js `>= 20` 与 `pnpm`（项目已锁定 `pnpm@11.8.0`）。
 
 ```bash
 pnpm install
